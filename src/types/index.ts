@@ -163,6 +163,36 @@ export interface ExchangeRate {
   effectiveTime: string;
   updatedBy: string;
   note?: string;
+  cbmReferenceRate?: number; // Live rate fetched from CBM API
+  cbmSyncedAt?: string; // ISO timestamp of last CBM sync
+}
+
+export type AllowanceCategory = 'EXCHANGE_RATE' | 'COMMISSION' | 'TRANSACTION' | 'SERVICE_FEE' | 'OTHER';
+export type AllowanceCalcType = 'FIXED' | 'PERCENT';
+
+export interface AllowanceItem {
+  id: string;
+  code: string;
+  nameEn: string;
+  nameMm: string;
+  category: AllowanceCategory;
+  currency: string; // e.g. 'ALL', 'USD', 'THB', 'SGD', 'MYR', 'MMK'
+  calcType: AllowanceCalcType; // 'FIXED' or 'PERCENT'
+  amount: number;
+  minLimit?: number;
+  maxLimit?: number;
+  effectiveDate: string; // YYYY-MM-DD
+  status: 'ACTIVE' | 'INACTIVE';
+  note?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface CbmRateSyncMeta {
+  fetchedAt: string;
+  cbmDate: string;
+  source: string;
+  updatedCount: number;
 }
 
 export interface BlacklistEntry {
@@ -346,7 +376,7 @@ export interface AuditRecord {
   userName: string;
   userRole: UserRole;
   action: 'CREATE' | 'UPDATE' | 'DELETE' | 'APPROVE' | 'REJECT' | 'HOLD' | 'PAYOUT' | 'LOGIN' | 'EXPORT' | 'BACKUP' | 'RESTORE' | 'SYNC' | 'SCREENING';
-  entityType: 'OUTWARD' | 'INWARD' | 'BRANCH' | 'USER' | 'COMPANY' | 'CURRENCY' | 'COUNTRY' | 'EXCHANGE_RATE' | 'BLACKLIST' | 'PURPOSE' | 'CUSTOMER' | 'SYSTEM';
+  entityType: 'OUTWARD' | 'INWARD' | 'BRANCH' | 'USER' | 'COMPANY' | 'CURRENCY' | 'COUNTRY' | 'EXCHANGE_RATE' | 'BLACKLIST' | 'PURPOSE' | 'CUSTOMER' | 'ALLOWANCE' | 'SYSTEM';
   entityId: string;
   details: string;
   previousValue?: string;
@@ -448,4 +478,7 @@ export interface AppDatabase {
   countryRoleMenuPermissions?: CountryRoleMenuPermissions;
   defaultStatusConfig?: DefaultStatusConfig;
   mtoComplianceLimits?: MtoComplianceLimit[];
+  allowances?: AllowanceItem[];
+  cbmMarketRateAutoSync?: boolean;
+  lastCbmRateSync?: CbmRateSyncMeta;
 }

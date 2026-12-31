@@ -66,6 +66,81 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Central Bank of Myanmar (CBM) Official Live Exchange Rates API Proxy
+const CBM_API_URL = 'https://forex.cbm.gov.mm/api/latest';
+const CBM_PER_100_CURRENCIES = new Set(['JPY', 'KRW', 'IDR', 'KHR', 'LAK', 'VND']);
+
+app.get('/api/cbm-rates', async (req, res) => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(CBM_API_URL, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'Remittance-Pro-CBM-Sync/1.0',
+      },
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      return res.status(502).json({
+        success: false,
+        error: `CBM API returned HTTP ${response.status}`,
+      });
+    }
+
+    const payload = await response.json();
+    if (!payload || typeof payload !== 'object' || !payload.rates || typeof payload.rates !== 'object') {
+      return res.status(502).json({
+        success: false,
+        error: 'Invalid response format from CBM API',
+      });
+    }
+
+    const normalizedRates: Record<string, number> = {};
+    const rawRates: Record<string, string> = {};
+
+    for (const [code, rawVal] of Object.entries(payload.rates as Record<string, unknown>)) {
+      const upperCode = String(code).trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(upperCode)) continue;
+      const strVal = String(rawVal ?? '').trim();
+      const parsed = Number(strVal.replace(/,/g, ''));
+      if (!Number.isFinite(parsed) || parsed <= 0) continue;
+
+      rawRates[upperCode] = strVal;
+      const perUnit = CBM_PER_100_CURRENCIES.has(upperCode) ? parsed / 100 : parsed;
+      normalizedRates[upperCode] = Number(perUnit.toFixed(2));
+    }
+
+    const cbmTimestampSec = Number(payload.timestamp) || Math.floor(Date.now() / 1000);
+    const cbmDateIso = new Date(cbmTimestampSec * 1000).toISOString();
+
+    res.json({
+      success: true,
+      source: CBM_API_URL,
+      info: typeof payload.info === 'string' ? payload.info : 'Central Bank of Myanmar',
+      description: typeof payload.description === 'string' ? payload.description : 'Official Website of Central Bank of Myanmar',
+      timestamp: cbmTimestampSec,
+      cbmDate: cbmDateIso.split('T')[0],
+      fetchedAt: new Date().toISOString(),
+      rates: normalizedRates,
+      rawRates,
+      per100Currencies: Array.from(CBM_PER_100_CURRENCIES),
+    });
+  } catch (error: any) {
+    const isTimeout = error?.name === 'AbortError';
+    res.status(502).json({
+      success: false,
+      error: isTimeout
+        ? 'Connection to CBM API timed out. Please try again.'
+        : 'Unable to reach Central Bank of Myanmar API right now.',
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+});
+
 // Turso Database endpoints
 app.get('/api/turso/status', async (req, res) => {
   try {

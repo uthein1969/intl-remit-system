@@ -22,7 +22,9 @@ import {
   CountryRoleMenuPermissions,
   DEFAULT_ROLE_MENU_PERMISSIONS,
   DefaultStatusConfig,
-  MtoComplianceLimit
+  MtoComplianceLimit,
+  AllowanceItem,
+  CbmRateSyncMeta
 } from '../types';
 
 export type TableKey =
@@ -40,7 +42,7 @@ export type TableKey =
   | 'auditLogs'
   | 'operatorProfile'
   | 'roleMenuPermissions';
-import { initialDatabase, defaultOperatorProfile, initialMtoComplianceLimits } from './mockData';
+import { initialDatabase, defaultOperatorProfile, initialMtoComplianceLimits, initialAllowances } from './mockData';
 import { sampleSenderNrcAttachment, sampleSenderPassportAttachment } from './sampleDocuments';
 import { translations } from '../i18n/translations';
 import { getSupabaseClient, resetSupabaseClient } from './supabase';
@@ -152,12 +154,29 @@ interface RemittanceContextType {
   saveCountry: (country: Country) => void;
   deleteCountry: (id: string) => void;
   
-  // 6. Exchange Rate
+  // 6. Exchange Rate & CBM API Live Sync
   saveExchangeRate: (rate: ExchangeRate) => void;
   saveExchangeRatesBatch: (rates: ExchangeRate[]) => Promise<void>;
   deleteExchangeRate: (id: string) => void;
   getExchangeRate: (from: string, to: string) => number;
   getCorridorExchangeRate: (sourceCur: string, targetCur: string) => number;
+  cbmMarketRateAutoSync: boolean;
+  setCbmMarketRateAutoSync: (enabled: boolean) => void;
+  lastCbmRateSync?: CbmRateSyncMeta;
+  isSyncingCbmRates: boolean;
+  syncCbmMarketRates: () => Promise<{
+    success: boolean;
+    updatedCount: number;
+    cbmDate?: string;
+    fetchedAt?: string;
+    source?: string;
+    message: string;
+  }>;
+
+  // Allowance Setup
+  allowances: AllowanceItem[];
+  saveAllowance: (allowance: AllowanceItem) => void;
+  deleteAllowance: (id: string) => void;
   
   // 7. Blacklist (with Myanmar NRC & Passbook note)
   saveBlacklist: (entry: BlacklistEntry) => void;
@@ -427,6 +446,13 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             mtoComplianceLimits: Array.isArray(parsed.mtoComplianceLimits) && parsed.mtoComplianceLimits.length > 0
               ? parsed.mtoComplianceLimits
               : (initialDatabase.mtoComplianceLimits || initialMtoComplianceLimits),
+            allowances: Array.isArray(parsed.allowances) && parsed.allowances.length > 0
+              ? parsed.allowances
+              : (initialDatabase.allowances || initialAllowances),
+            cbmMarketRateAutoSync: typeof parsed.cbmMarketRateAutoSync === 'boolean'
+              ? parsed.cbmMarketRateAutoSync
+              : false,
+            lastCbmRateSync: parsed.lastCbmRateSync || undefined,
           };
         }
       }
@@ -2960,10 +2986,15 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const saveExchangeRatesBatch = async (rates: ExchangeRate[]) => {
     if (!rates || rates.length === 0) return;
     const rateMap = new Map(rates.map(r => [r.id, r]));
-    setDb(prev => ({
-      ...prev,
-      exchangeRates: prev.exchangeRates.map(r => rateMap.has(r.id) ? rateMap.get(r.id)! : r)
-    }));
+    setDb(prev => {
+      const existingIds = new Set(prev.exchangeRates.map(r => r.id));
+      const updatedExisting = prev.exchangeRates.map(r => rateMap.has(r.id) ? rateMap.get(r.id)! : r);
+      const newOnes = rates.filter(r => !existingIds.has(r.id));
+      return {
+        ...prev,
+        exchangeRates: [...updatedExisting, ...newOnes]
+      };
+    });
     logActionDirect(
       'UPDATE',
       'EXCHANGE_RATE',
@@ -2993,6 +3024,179 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }).catch(() => {});
     tursoWebDeleteExchangeRate(id).catch(() => {});
   };
+
+  // Allowance CRUD (Admin Setup)
+  const allowances: AllowanceItem[] = Array.isArray(db.allowances) && db.allowances.length > 0
+    ? db.allowances
+    : initialAllowances;
+
+  const saveAllowance = (allowance: AllowanceItem) => {
+    const nowIso = new Date().toISOString();
+    const record: AllowanceItem = {
+      ...allowance,
+      updatedBy: allowance.updatedBy || currentUser.fullName,
+      updatedAt: nowIso,
+    };
+    setDb(prev => {
+      const currentList = Array.isArray(prev.allowances) && prev.allowances.length > 0
+        ? prev.allowances
+        : initialAllowances;
+      const isNew = !currentList.some(a => a.id === record.id);
+      return {
+        ...prev,
+        allowances: isNew
+          ? [...currentList, record]
+          : currentList.map(a => a.id === record.id ? record : a)
+      };
+    });
+    logActionDirect(
+      'UPDATE',
+      'ALLOWANCE',
+      record.code || record.id,
+      `Saved allowance ${record.code} - ${record.nameEn} (${record.category}, ${record.currency}, ${record.calcType === 'PERCENT' ? `${record.amount}%` : record.amount})`
+    );
+  };
+
+  const deleteAllowance = (id: string) => {
+    const target = allowances.find(a => a.id === id);
+    setDb(prev => {
+      const currentList = Array.isArray(prev.allowances) && prev.allowances.length > 0
+        ? prev.allowances
+        : initialAllowances;
+      return {
+        ...prev,
+        allowances: currentList.filter(a => a.id !== id)
+      };
+    });
+    if (target) {
+      logActionDirect('DELETE', 'ALLOWANCE', target.code || id, `Deleted allowance ${target.code} (${target.nameEn})`);
+    }
+  };
+
+  // CBM Market Rate Live Auto-Sync
+  const cbmMarketRateAutoSync = Boolean(db.cbmMarketRateAutoSync);
+  const lastCbmRateSync = db.lastCbmRateSync;
+  const [isSyncingCbmRates, setIsSyncingCbmRates] = useState(false);
+
+  const setCbmMarketRateAutoSync = (enabled: boolean) => {
+    setDb(prev => ({
+      ...prev,
+      cbmMarketRateAutoSync: enabled
+    }));
+    logActionDirect(
+      'UPDATE',
+      'EXCHANGE_RATE',
+      'CBM_AUTO_SYNC',
+      `${enabled ? 'Enabled' : 'Disabled'} CBM Market Rate API Auto-Update`
+    );
+  };
+
+  const syncCbmMarketRates = useCallback(async () => {
+    setIsSyncingCbmRates(true);
+    try {
+      const res = await fetch('/api/cbm-rates', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data?.rates) {
+        return {
+          success: false,
+          updatedCount: 0,
+          message: data?.error || 'Failed to fetch live rates from CBM API',
+        };
+      }
+
+      const cbmRates: Record<string, number> = data.rates;
+      const today = new Date().toISOString().split('T')[0];
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const fetchedAt = data.fetchedAt || new Date().toISOString();
+      const cbmDate = data.cbmDate || today;
+
+      // Active EXCHANGE_RATE allowances (currency-specific takes priority over ALL)
+      const activeRateAllowances = (Array.isArray(db.allowances) && db.allowances.length > 0 ? db.allowances : initialAllowances)
+        .filter(a => a.status === 'ACTIVE' && a.category === 'EXCHANGE_RATE');
+
+      const updatedRates: ExchangeRate[] = [];
+      for (const r of db.exchangeRates) {
+        if (r.toCurrency?.toUpperCase() !== 'MMK') continue;
+        const fromCur = r.fromCurrency?.toUpperCase();
+        const cbmBase = cbmRates[fromCur];
+        if (!cbmBase || cbmBase <= 0) continue;
+
+        const allowance =
+          activeRateAllowances.find(a => a.currency.toUpperCase() === fromCur) ||
+          activeRateAllowances.find(a => a.currency.toUpperCase() === 'ALL');
+
+        let finalTransferRate = cbmBase;
+        let allowanceNote = '';
+        if (allowance && allowance.amount !== 0) {
+          if (allowance.calcType === 'PERCENT') {
+            finalTransferRate = cbmBase + (cbmBase * (allowance.amount / 100));
+            allowanceNote = ` + ${allowance.amount}% Allowance`;
+          } else {
+            finalTransferRate = cbmBase + allowance.amount;
+            allowanceNote = ` + ${allowance.amount} MMK Allowance`;
+          }
+        }
+        finalTransferRate = Number(finalTransferRate.toFixed(2));
+
+        updatedRates.push({
+          ...r,
+          transferRate: finalTransferRate,
+          cbmReferenceRate: cbmBase,
+          cbmSyncedAt: fetchedAt,
+          effectiveDate: today,
+          effectiveTime: nowTime,
+          updatedBy: 'CBM Website API',
+          note: `CBM Official API (${cbmDate}): ${cbmBase} MMK${allowanceNote}`,
+        });
+      }
+
+      if (updatedRates.length > 0) {
+        await saveExchangeRatesBatch(updatedRates);
+      }
+
+      setDb(prev => ({
+        ...prev,
+        lastCbmRateSync: {
+          fetchedAt,
+          cbmDate,
+          source: data.source || 'https://forex.cbm.gov.mm/api/latest',
+          updatedCount: updatedRates.length,
+        },
+      }));
+
+      return {
+        success: true,
+        updatedCount: updatedRates.length,
+        cbmDate,
+        fetchedAt,
+        source: data.source,
+        message: `Synced ${updatedRates.length} currency pairs from Central Bank of Myanmar API (${cbmDate})`,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        updatedCount: 0,
+        message: err?.message || 'Unable to connect to CBM API',
+      };
+    } finally {
+      setIsSyncingCbmRates(false);
+    }
+  }, [db.exchangeRates, db.allowances, saveExchangeRatesBatch]);
+
+  // Background auto-refresh every 5 minutes when CBM Market Rate Auto-Sync is ON
+  const syncCbmMarketRatesRef = useRef(syncCbmMarketRates);
+  syncCbmMarketRatesRef.current = syncCbmMarketRates;
+
+  useEffect(() => {
+    if (!cbmMarketRateAutoSync) return;
+    const interval = setInterval(() => {
+      syncCbmMarketRatesRef.current().catch(() => {});
+    }, 5 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [cbmMarketRateAutoSync]);
 
   // 7. Blacklist (with Myanmar NRC & Passport note text box)
   const saveBlacklist = (entry: BlacklistEntry) => {
@@ -5273,6 +5477,14 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         deleteExchangeRate,
         getExchangeRate,
         getCorridorExchangeRate,
+        cbmMarketRateAutoSync,
+        setCbmMarketRateAutoSync,
+        lastCbmRateSync,
+        isSyncingCbmRates,
+        syncCbmMarketRates,
+        allowances,
+        saveAllowance,
+        deleteAllowance,
         saveBlacklist,
         deleteBlacklist,
         savePurpose,

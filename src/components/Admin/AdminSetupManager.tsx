@@ -33,7 +33,9 @@ import {
   RefreshCw,
   Sparkles,
   SlidersHorizontal,
-  ArrowUpDown
+  ArrowUpDown,
+  Wallet,
+  Loader2
 } from 'lucide-react';
 import { useRemittance, getNextCleanId } from '../../lib/store';
 import { SetupSubTab } from '../Sidebar';
@@ -42,6 +44,7 @@ import { CompanyProfileSettingForm } from './CompanyProfileSettingForm';
 import { RoleMenuPermissionManager } from './RoleMenuPermissionManager';
 import { DefaultStatusAdminManager } from './DefaultStatusAdminManager';
 import { MtoComplianceLimitManager } from './MtoComplianceLimitManager';
+import { AllowanceManager } from './AllowanceManager';
 import { 
   Branch, 
   User, 
@@ -78,7 +81,13 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
     saveCustomer, deleteCustomer,
     currentUser,
     operatorProfile,
-    mtoComplianceLimits
+    mtoComplianceLimits,
+    allowances,
+    cbmMarketRateAutoSync,
+    setCbmMarketRateAutoSync,
+    lastCbmRateSync,
+    isSyncingCbmRates,
+    syncCbmMarketRates
   } = useRemittance();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -105,6 +114,7 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
     transferRate: number | string;
   }>>({});
   const [rateSuccessMessage, setRateSuccessMessage] = useState<string | null>(null);
+  const [rateErrorMessage, setRateErrorMessage] = useState<string | null>(null);
   const [showPresetConfirmModal, setShowPresetConfirmModal] = useState(false);
 
   // Security Check: "Admin Setup ကို Admin Role ကဘဲလုပ်ခွင့်ရှိပါမယ်"
@@ -261,6 +271,15 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
       count: mtoComplianceLimits?.length || 0,
       beautyGradient: 'bg-gradient-to-r from-sky-600 to-indigo-700 hover:from-sky-500 hover:to-indigo-600 border-sky-400/40',
       activeGradient: 'bg-gradient-to-r from-sky-600 via-indigo-600 to-blue-800 border-2 border-sky-200 ring-2 ring-sky-400/50 shadow-lg shadow-sky-600/30'
+    },
+    { 
+      id: 'allowance', 
+      labelEn: '14. Allowance', 
+      labelMm: '၁၄။ Allowance သတ်မှတ်ချက်များ', 
+      icon: Wallet, 
+      count: allowances?.length || 0,
+      beautyGradient: 'bg-gradient-to-r from-amber-600 to-orange-700 hover:from-amber-500 hover:to-orange-600 border-amber-400/40',
+      activeGradient: 'bg-gradient-to-r from-amber-500 via-orange-600 to-amber-700 border-2 border-amber-200 ring-2 ring-amber-400/50 shadow-lg shadow-amber-600/30'
     },
   ];
 
@@ -633,6 +652,40 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
     setTimeout(() => setRateSuccessMessage(null), 5000);
   };
 
+  const handleSyncCbmNow = async () => {
+    setRateErrorMessage(null);
+    const result = await syncCbmMarketRates();
+    if (result.success) {
+      setRateSuccessMessage(
+        language === 'my'
+          ? `မြန်မာနိုင်ငံတော်ဗဟိုဘဏ် (CBM API - ${result.cbmDate || ''}) မှ ငွေကြေး ${result.updatedCount} ခု၏ Remittance / Transfer Rate (MMK) ကို အလိုအလျောက် Update လုပ်ပြီးပါပြီ။`
+          : `Auto-updated Remittance / Transfer Rate (MMK) for ${result.updatedCount} currency pairs from CBM Website API (${result.cbmDate || ''}).`
+      );
+      setTimeout(() => setRateSuccessMessage(null), 6000);
+    } else {
+      setRateErrorMessage(
+        language === 'my'
+          ? `CBM Website API ချိတ်ဆက်၍ မရပါ: ${result.message || 'Connection Error'}`
+          : `Failed to sync from CBM Website API: ${result.message || 'Connection Error'}`
+      );
+    }
+  };
+
+  const handleToggleCbmMarketRate = async (checked: boolean) => {
+    setRateErrorMessage(null);
+    setCbmMarketRateAutoSync(checked);
+    if (checked) {
+      await handleSyncCbmNow();
+    } else {
+      setRateSuccessMessage(
+        language === 'my'
+          ? 'CBM Market Rate Auto-Update ကို ပိတ်ထားလိုက်ပါပြီ။ နှုန်းထားများကို ကိုယ်တိုင် ပြင်ဆင်နိုင်ပါသည်။'
+          : 'CBM Market Rate Auto-Update turned OFF. You can edit rates manually.'
+      );
+      setTimeout(() => setRateSuccessMessage(null), 4000);
+    }
+  };
+
   // Filter lists based on search
   const q = searchQuery.toLowerCase().trim();
 
@@ -825,6 +878,8 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
         <DefaultStatusAdminManager />
       ) : currentSubTab === 'mto_limit' ? (
         <MtoComplianceLimitManager />
+      ) : currentSubTab === 'allowance' ? (
+        <AllowanceManager />
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
           {/* Search Bar & Title Header */}
@@ -1297,6 +1352,89 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
               </div>
             )}
 
+            {rateErrorMessage && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3 text-xs font-semibold flex items-center justify-between shadow-xs animate-fadeIn">
+                <div className="flex items-center space-x-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{rateErrorMessage}</span>
+                </div>
+                <button onClick={() => setRateErrorMessage(null)} className="text-rose-500 hover:text-rose-700">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* CBM Market Rate Live API Auto-Update Control Bar */}
+            <div className={`rounded-xl border p-3.5 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+              cbmMarketRateAutoSync
+                ? 'bg-gradient-to-r from-sky-50 via-blue-50 to-indigo-50 border-blue-200 shadow-xs'
+                : 'bg-white border-slate-200'
+            }`}>
+              <div className="flex items-start sm:items-center gap-3">
+                <label
+                  htmlFor="cbm-market-rate-checkbox"
+                  className="inline-flex items-center gap-2.5 cursor-pointer select-none"
+                >
+                  <input
+                    id="cbm-market-rate-checkbox"
+                    type="checkbox"
+                    checked={cbmMarketRateAutoSync}
+                    disabled={isSyncingCbmRates}
+                    onChange={(e) => handleToggleCbmMarketRate(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                  />
+                  <span className="text-xs sm:text-sm font-bold text-slate-900">
+                    {language === 'my'
+                      ? 'CBM Market Rate (ဗဟိုဘဏ် ဝဘ်ဆိုဒ် API Auto Update)'
+                      : 'CBM Market Rate (Auto-Update via CBM Website API)'}
+                  </span>
+                </label>
+
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                    cbmMarketRateAutoSync
+                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {cbmMarketRateAutoSync ? (language === 'my' ? 'ON (Auto)' : 'ON (Live Auto)') : 'OFF'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
+                <span className="text-slate-600">
+                  {language === 'my'
+                    ? 'On ထားပါက forex.cbm.gov.mm API မှ Remittance / Transfer Rate (MMK) ကို အလိုအလျောက် Update လုပ်ပေးပါမည်။'
+                    : 'When ON, Remittance / Transfer Rate (MMK) auto-updates from forex.cbm.gov.mm API.'}
+                </span>
+
+                {lastCbmRateSync && (
+                  <span className="px-2 py-0.5 rounded bg-white/90 border border-blue-200 text-blue-700 font-mono text-[10px]">
+                    CBM Date: {lastCbmRateSync.cbmDate} • {new Date(lastCbmRateSync.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleSyncCbmNow}
+                  disabled={isSyncingCbmRates}
+                  className="px-3 py-1.5 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 disabled:opacity-60 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                  title={language === 'my' ? 'CBM ဝဘ်ဆိုဒ်မှ ယခုချက်ချင်း နှုန်းထားရယူမည်' : 'Fetch latest rates from CBM website API now'}
+                >
+                  {isSyncingCbmRates ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isSyncingCbmRates
+                      ? (language === 'my' ? 'CBM API ချိတ်ဆက်နေသည်...' : 'Syncing CBM...')
+                      : (language === 'my' ? 'CBM နှုန်းထား ယခုရယူမည်' : 'Sync CBM Now')}
+                  </span>
+                </button>
+              </div>
+            </div>
+
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
               <div className="flex items-center space-x-3">
                 <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
@@ -1447,9 +1585,25 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
                               className="w-24 px-2 py-1 bg-white border border-blue-400 rounded font-mono font-bold text-blue-700 text-xs focus:ring-2 focus:ring-blue-400 focus:outline-none"
                             />
                           ) : (
-                            <span className="font-mono font-extrabold text-blue-600 text-sm">
-                              {Number(r.transferRate || 0).toLocaleString()}
-                            </span>
+                            <div className="flex flex-col">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-extrabold text-blue-600 text-sm">
+                                  {Number(r.transferRate || 0).toLocaleString()}
+                                </span>
+                                {r.cbmReferenceRate !== undefined && r.cbmReferenceRate > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700 text-[9px] font-bold">
+                                    CBM API
+                                  </span>
+                                )}
+                              </div>
+                              {r.cbmReferenceRate !== undefined &&
+                                r.cbmReferenceRate > 0 &&
+                                Math.abs(Number(r.transferRate || 0) - Number(r.cbmReferenceRate)) > 0.001 && (
+                                  <span className="text-[10px] text-slate-500 font-mono">
+                                    CBM Base: {Number(r.cbmReferenceRate).toLocaleString()}
+                                  </span>
+                                )}
+                            </div>
                           )}
                         </td>
 

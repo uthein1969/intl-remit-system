@@ -25,7 +25,8 @@ import {
   ChevronDown,
   ChevronRight,
   LogOut,
-  Sliders
+  Sliders,
+  Wallet
 } from 'lucide-react';
 import { useRemittance } from '../lib/store';
 
@@ -57,7 +58,8 @@ export type SetupSubTab =
   | 'customer'
   | 'menu_permission'
   | 'default_status'
-  | 'mto_limit';
+  | 'mto_limit'
+  | 'allowance';
 
 interface SidebarProps {
   activeTab: NavigationTab;
@@ -163,6 +165,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'mto_limit', 
       label: language === 'my' ? '၁၃။ MTO & Inward ကန့်သတ်ချက်များ' : '13. MTO & Inward Limits', 
       icon: Sliders 
+    },
+    { 
+      id: 'allowance', 
+      label: language === 'my' ? '၁၄။ Allowance သတ်မှတ်ချက်များ' : '14. Allowance', 
+      icon: Wallet 
     },
   ];
 
