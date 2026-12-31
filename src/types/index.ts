@@ -269,6 +269,9 @@ export interface RemittanceTransaction {
   receiverPhone: string;
   receiverAddress: string;
   receiverCountryCode: string;
+  receiverFatherName?: string;
+  receiverOccupation?: string;
+  receiverDateOfBirth?: string;
   
   // Financials
   sourceCurrency: string;

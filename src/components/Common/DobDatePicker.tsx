@@ -128,33 +128,57 @@ export const DobDatePicker: React.FC<DobDatePickerProps> = ({
     }
   }, [isOpen, inputValue]);
 
-  // Handle typing in DD/MM/YYYY text box with intelligent auto-slash formatting
+  // Handle typing in DD/MM/YYYY text box with automatic "/" insertion
   const handleTextChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let raw = e.target.value;
-    
-    // Filter only digits and slashes
-    raw = raw.replace(/[^0-9/]/g, '');
+    const raw = e.target.value;
+    const isDeleting = raw.length < inputValue.length;
 
-    // Auto add slash if user is typing pure digits
-    if (!raw.includes('/')) {
-      if (raw.length > 2 && raw.length <= 4) {
-        raw = raw.slice(0, 2) + '/' + raw.slice(2);
-      } else if (raw.length > 4) {
-        raw = raw.slice(0, 2) + '/' + raw.slice(2, 4) + '/' + raw.slice(4, 8);
+    // Allow smooth deletion (including deleting over auto-inserted "/")
+    if (isDeleting) {
+      const cleaned = raw.replace(/[^0-9/]/g, '').slice(0, 10);
+      setInputValue(cleaned);
+      onChange(cleaned);
+      return;
+    }
+
+    // Handle single-digit day/month followed by manual "/" (e.g. "5/" -> "05/", "05/8/" -> "05/08/")
+    const trimmedClean = raw.replace(/[^0-9/]/g, '');
+    if (trimmedClean.endsWith('/')) {
+      const parts = trimmedClean.split('/');
+      if (parts.length === 2 && parts[0].length === 1) {
+        const padded = `0${parts[0]}/`;
+        setInputValue(padded);
+        onChange(padded);
+        return;
       }
-    } else {
-      // If user typed slashes, ensure at most 2 slashes and max 10 characters
-      const parts = raw.split('/');
-      if (parts.length > 3) {
-        raw = parts.slice(0, 3).join('/');
-      }
-      if (raw.length > 10) {
-        raw = raw.slice(0, 10);
+      if (parts.length === 3 && parts[0].length === 2 && parts[1].length === 1) {
+        const padded = `${parts[0]}/0${parts[1]}/`;
+        setInputValue(padded);
+        onChange(padded);
+        return;
       }
     }
 
-    setInputValue(raw);
-    onChange(raw);
+    // Extract digits only (max 8 digits: DDMMYYYY) and auto-insert "/"
+    const digits = raw.replace(/\D/g, '').slice(0, 8);
+    let formatted = '';
+
+    if (digits.length === 0) {
+      formatted = '';
+    } else if (digits.length < 2) {
+      formatted = digits;
+    } else if (digits.length === 2) {
+      formatted = `${digits}/`;
+    } else if (digits.length < 4) {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    } else if (digits.length === 4) {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/`;
+    } else {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4, 8)}`;
+    }
+
+    setInputValue(formatted);
+    onChange(formatted);
   };
 
   // When a day is selected from the Calendar
@@ -264,6 +288,7 @@ export const DobDatePicker: React.FC<DobDatePickerProps> = ({
         <input
           id={id}
           type="text"
+          inputMode="numeric"
           value={inputValue}
           onChange={handleTextChange}
           placeholder={placeholder}

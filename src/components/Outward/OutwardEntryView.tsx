@@ -117,8 +117,11 @@ export const OutwardEntryView: React.FC = () => {
   // Receiver
   const [receiverName, setReceiverName] = useState('');
   const [receiverNameMm, setReceiverNameMm] = useState('');
+  const [receiverOccupation, setReceiverOccupation] = useState('');
   const [receiverNrc, setReceiverNrc] = useState('');
   const [receiverPassport, setReceiverPassport] = useState('');
+  const [receiverDateOfBirth, setReceiverDateOfBirth] = useState('');
+  const [receiverFatherName, setReceiverFatherName] = useState('');
   const [receiverPhone, setReceiverPhone] = useState('');
   const [receiverAddress, setReceiverAddress] = useState('');
   const [receiverCountryCode, setReceiverCountryCode] = useState(() => (initialScope === 'DOMESTIC' ? userCountryCode : (userCountryCode === 'MM' ? 'TH' : 'MM')));
@@ -644,8 +647,11 @@ export const OutwardEntryView: React.FC = () => {
       setSelectedReceiverCustomer(cust);
       setReceiverName(cust.fullNameEn || '');
       setReceiverNameMm(cust.fullNameMm || '');
-      setReceiverNrc(cust.nrcNumber || '');
+      setReceiverOccupation(cust.occupation || '');
+      setReceiverNrc(cust.nrcNumber || cust.passportNumber || cust.passbookNumber || '');
       setReceiverPassport(cust.passportNumber || cust.passbookNumber || '');
+      setReceiverDateOfBirth(cust.dateOfBirth || cust.dob ? formatToDDMMYYYY(cust.dateOfBirth || cust.dob) : '');
+      setReceiverFatherName(cust.fatherName || '');
       setReceiverPhone(cust.phone || '');
       setReceiverAddress(cust.address || '');
     }
@@ -655,8 +661,11 @@ export const OutwardEntryView: React.FC = () => {
     setSelectedReceiverCustomer(null);
     setReceiverName('');
     setReceiverNameMm('');
+    setReceiverOccupation('');
     setReceiverNrc('');
     setReceiverPassport('');
+    setReceiverDateOfBirth('');
+    setReceiverFatherName('');
     setReceiverPhone('');
     setReceiverAddress('');
   };
@@ -849,10 +858,10 @@ export const OutwardEntryView: React.FC = () => {
     setTimeout(() => setUploadFeedback(null), 5000);
   };
 
-  // Generic File Upload Handler
+  // Generic File Upload Handler (plain file attachment without OCR)
   const handleUploadFile = (
     e: React.ChangeEvent<HTMLInputElement>,
-    target: 'nrc-front' | 'nrc-back' | 'nrc-both' | 'passport' | 'deposit' | 'custom'
+    target: 'sender-file' | 'nrc-front' | 'nrc-back' | 'nrc-both' | 'passport' | 'deposit' | 'custom'
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -862,109 +871,12 @@ export const OutwardEntryView: React.FC = () => {
       const size = opt.sizeStr;
       const doc = { url, name: opt.name, type: opt.type, size };
 
-      if (target === 'nrc-front' || target === 'nrc-both' || target === 'nrc-back') {
-        if (target === 'nrc-front' || target === 'nrc-both') {
-          setSenderNrcFrontDoc(doc);
-          if (target === 'nrc-both') {
-            setSenderNrcBackDoc(doc);
-          }
-        } else if (target === 'nrc-back') {
-          setSenderNrcBackDoc(doc);
-        }
-        setSenderIdType('NRC');
-
-        // Check whether OCR Function is enabled (Checkbox ON) or disabled (Unchecked Default)
-        if (isOcrEnabled) {
-          // Step 1: Immediate local smart fill so UI updates instantly
-          const localExtracted = extractNrcInfoFromUpload(file, url, db.customers);
-          setNrcOcrResult(localExtracted);
-
-          if (localExtracted.nameEn) setSenderName(localExtracted.nameEn);
-          if (localExtracted.nameMm) setSenderNameMm(localExtracted.nameMm);
-          if (localExtracted.nrcNumber) setSenderNrc(localExtracted.nrcNumber);
-          if (localExtracted.fatherName) setSenderFatherName(localExtracted.fatherName);
-          if (localExtracted.dob) setSenderDateOfBirth(localExtracted.dob);
-          if (localExtracted.address) setSenderAddress(localExtracted.address);
-          if (localExtracted.occupation) setSenderOccupation(localExtracted.occupation);
-
-          if (target === 'nrc-back') {
-            setUploadFeedback({
-              message: language === 'my'
-                ? `✨ [OCR ON] NRC အနောက်ခြမ်း ဖိုင်တင်သွင်းပြီးပါပြီ: နေရပ်လိပ်စာ (${localExtracted.address || 'စစ်ဆေးနေပါသည်'}) နှင့် အလုပ်အကိုင် (${localExtracted.occupation || ''}) Auto ဖြည့်သွင်းပေးလိုက်ပါပြီ (${size})`
-                : `✨ [OCR ON] NRC Back Uploaded: Address (${localExtracted.address || 'Processing...'}) & Occupation (${localExtracted.occupation || ''}) (${size})`
-            });
-          } else if (localExtracted.nameEn || localExtracted.nrcNumber) {
-            setUploadFeedback({
-              message: language === 'my'
-                ? `✨ [OCR ON] မှတ်ပုံတင် ဖိုင်တင်သွင်းပြီးသည်နှင့် အမည် (${localExtracted.nameEn || localExtracted.nameMm || ''}) နှင့် မှတ်ပုံတင်နံပတ် (${localExtracted.nrcNumber || ''}) အား Auto တန်းပြီး ဖြည့်သွင်းဖော်ပြပေးလိုက်ပါပြီ (${size})`
-                : `✨ [OCR ON] NRC Uploaded: Auto-populated Name (${localExtracted.nameEn || localExtracted.nameMm}) & NRC (${localExtracted.nrcNumber}) (${size})`
-            });
-          } else {
-            setUploadFeedback({
-              message: language === 'my'
-                ? `✨ [OCR ON] NRC ဖိုင် (${file.name}) တင်သွင်းပြီးပါပြီ။ AI Vision OCR ဖြင့် အချက်အလက်များ ဖတ်ရှုနေပါသည်...`
-                : `✨ [OCR ON] NRC file (${file.name}) uploaded. AI Vision OCR scanning card details...`
-            });
-          }
-
-          // Step 2: Asynchronous AI Vision OCR scanning via Gemini
-          setIsScanningNrc(true);
-          scanNrcWithAi(file, url, db.customers).then((aiExtracted) => {
-            setIsScanningNrc(false);
-            setNrcOcrResult(aiExtracted);
-            if (aiExtracted.nameEn) setSenderName(aiExtracted.nameEn);
-            if (aiExtracted.nameMm) setSenderNameMm(aiExtracted.nameMm);
-            if (aiExtracted.nrcNumber) setSenderNrc(aiExtracted.nrcNumber);
-            if (aiExtracted.fatherName) setSenderFatherName(aiExtracted.fatherName);
-            if (aiExtracted.dob) setSenderDateOfBirth(aiExtracted.dob);
-            if (aiExtracted.address) setSenderAddress(aiExtracted.address);
-            if (aiExtracted.occupation) setSenderOccupation(aiExtracted.occupation);
-
-            if (target === 'nrc-back' && aiExtracted.address) {
-              setUploadFeedback({
-                message: language === 'my'
-                  ? `✨ AI Vision OCR မှတ်ပုံတင် အနောက်ခြမ်း ဖတ်ရှုပြီးစီးပါပြီ- လိပ်စာ: ${aiExtracted.address}`
-                  : `✨ AI OCR NRC Back Complete: Address: ${aiExtracted.address}`
-              });
-            } else if (aiExtracted.nameEn || aiExtracted.nrcNumber) {
-              setUploadFeedback({
-                message: language === 'my'
-                  ? `✨ AI Vision OCR မှတ်ပုံတင် ဖတ်ရှုပြီးစီးပါပြီ- ${aiExtracted.nameEn || aiExtracted.nameMm} (${aiExtracted.nrcNumber})`
-                  : `✨ AI OCR Complete: ${aiExtracted.nameEn || aiExtracted.nameMm} (${aiExtracted.nrcNumber})`
-              });
-            } else if (aiExtracted.isAiSuccess === false && aiExtracted.error) {
-              setUploadFeedback({
-                message: language === 'my'
-                  ? `⚠️ AI OCR အသိပေးချက်: ${aiExtracted.errorMessageMm || aiExtracted.error}`
-                  : `⚠️ AI OCR Notice: ${aiExtracted.error}`
-              });
-            }
-
-            if (aiExtracted.confidence >= 80) {
-              try {
-                confetti({ particleCount: 25, spread: 50, origin: { y: 0.3 } });
-              } catch {}
-            }
-          }).catch((err) => {
-            console.warn('AI OCR failed, using local extraction:', err);
-            setIsScanningNrc(false);
-          });
-        } else {
-          // Checkbox is UNCHECKED (Default Status): Do NOT run OCR function, document is attached only
-          setNrcOcrResult(null);
-          setIsScanningNrc(false);
-          setUploadFeedback({
-            message: language === 'my'
-              ? `မှတ်ပုံတင်ဖိုင် (${file.name}) အား အောင်မြင်စွာ ပူးတွဲပြီးပါပြီ (OCR အမှန်ခြစ် ဖြုတ်ထားသဖြင့် ဖိုင်သာ ပူးတွဲထားပါသည်) (${size})`
-              : `NRC file "${file.name}" attached successfully (OCR is unchecked, document attached only) (${size})`
-          });
-        }
-
-        setTimeout(() => setUploadFeedback(null), 7000);
-        return;
+      if (target === 'sender-file' || target === 'nrc-front') {
+        setSenderNrcFrontDoc(doc);
+      } else if (target === 'nrc-back') {
+        setSenderNrcBackDoc(doc);
       } else if (target === 'passport') {
         setSenderPassportDoc(doc);
-        setSenderIdType('PASSPORT');
       } else if (target === 'deposit') {
         setDepositReceiptDoc(doc);
         setProofCategory('DEPOSIT_RECEIPT');
@@ -977,8 +889,8 @@ export const OutwardEntryView: React.FC = () => {
 
       setUploadFeedback({
         message: language === 'my'
-          ? `${file.name} ဖိုင်အား အောင်မြင်စွာ တင်သွင်းပြီးပါပြီ (${size})`
-          : `File "${file.name}" uploaded successfully (${size})`
+          ? `${file.name} ဖိုင်အား အောင်မြင်စွာ ပူးတွဲပြီးပါပြီ (${size})`
+          : `File "${file.name}" attached successfully (${size})`
       });
       setTimeout(() => setUploadFeedback(null), 5000);
     });
@@ -1095,23 +1007,11 @@ export const OutwardEntryView: React.FC = () => {
 
     const selectedPurpose = db.purposes.find(p => p.id === purposeId);
 
-    // Resolve Proof Document details
-    let resolvedProofUrl: string | undefined = undefined;
-    let resolvedProofName = proofDocumentName;
-    let resolvedProofType = 'image/svg+xml';
-    let resolvedProofSize: string | undefined = undefined;
-
-    if (proofCategory === 'DEPOSIT_RECEIPT') {
-      resolvedProofUrl = depositReceiptDoc?.url;
-      resolvedProofName = depositReceiptDoc?.name || (proofDocumentName || 'Deposit_Receipt.svg');
-      resolvedProofType = depositReceiptDoc?.type || 'image/svg+xml';
-      resolvedProofSize = depositReceiptDoc?.size;
-    } else if (proofCategory === 'CUSTOM') {
-      resolvedProofUrl = customProofDoc?.url;
-      resolvedProofName = customProofDoc?.name || proofDocumentName || 'Supporting_Doc.pdf';
-      resolvedProofType = customProofDoc?.type || 'application/pdf';
-      resolvedProofSize = customProofDoc?.size;
-    }
+    // Resolve Sender Attached File details
+    const resolvedProofUrl = senderNrcFrontDoc?.url;
+    const resolvedProofName = senderNrcFrontDoc?.name;
+    const resolvedProofType = senderNrcFrontDoc?.type;
+    const resolvedProofSize = senderNrcFrontDoc?.size;
 
     setIsSubmitting(true);
     try {
@@ -1145,7 +1045,7 @@ export const OutwardEntryView: React.FC = () => {
         senderSourceOfFund,
         senderDateOfBirth: formatToDDMMYYYY(senderDateOfBirth) || senderDateOfBirth,
         
-        // Attachments
+        // Sender Attached File
         senderNrcAttachment: senderNrcFrontDoc?.url,
         senderNrcAttachmentName: senderNrcFrontDoc?.name,
         senderNrcAttachmentType: senderNrcFrontDoc?.type,
@@ -1154,21 +1054,16 @@ export const OutwardEntryView: React.FC = () => {
         senderNrcFrontAttachmentName: senderNrcFrontDoc?.name,
         senderNrcFrontAttachmentType: senderNrcFrontDoc?.type,
         senderNrcFrontAttachmentSize: senderNrcFrontDoc?.size,
-        senderNrcBackAttachment: senderNrcBackDoc?.url,
-        senderNrcBackAttachmentName: senderNrcBackDoc?.name,
-        senderNrcBackAttachmentType: senderNrcBackDoc?.type,
-        senderNrcBackAttachmentSize: senderNrcBackDoc?.size,
-        senderPassportAttachment: senderPassportDoc?.url,
-        senderPassportAttachmentName: senderPassportDoc?.name,
-        senderPassportAttachmentType: senderPassportDoc?.type,
-        senderPassportAttachmentSize: senderPassportDoc?.size,
 
         receiverCustomerId: selectedReceiverCustomer?.id,
         receiverName,
         receiverNameMm,
+        receiverOccupation,
         receiverNrc,
         receiverPassport: receiverPassport || undefined,
         receiverPassbook: receiverPassport || undefined,
+        receiverDateOfBirth: formatToDDMMYYYY(receiverDateOfBirth) || receiverDateOfBirth,
+        receiverFatherName,
         receiverPhone,
         receiverAddress,
         receiverCountryCode,
@@ -1198,11 +1093,10 @@ export const OutwardEntryView: React.FC = () => {
         purposeId,
         purposeName: selectedPurpose ? (language === 'my' ? selectedPurpose.nameMm : selectedPurpose.nameEn) : 'General',
         senderNote,
-        proofDocumentName: resolvedProofName || 'Deposit_Receipt_Auto.pdf',
+        proofDocumentName: resolvedProofName,
         proofDocumentUrl: resolvedProofUrl,
         proofDocumentType: resolvedProofType,
         proofDocumentSize: resolvedProofSize,
-        proofDocCategory: proofCategory,
         status: 'PENDING_APPROVAL',
       });
 
@@ -1430,25 +1324,6 @@ export const OutwardEntryView: React.FC = () => {
                 </h3>
               </div>
               <div className="flex items-center space-x-2">
-                {/* Upload NRC Button (shows OCR badge if enabled, otherwise regular file upload) */}
-                <label className={`inline-flex items-center space-x-1.5 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg cursor-pointer border shadow-xs transition-all hover:scale-[1.02] ${
-                  isOcrEnabled
-                    ? 'bg-emerald-750 hover:bg-emerald-650 border-emerald-500/60 ring-1 ring-emerald-500/40'
-                    : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
-                }`}>
-                  <Upload className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>
-                    {isOcrEnabled
-                      ? (language === 'my' ? 'မှတ်ပုံတင် Upload (Auto တန်းဖြည့်မည်)' : 'Upload NRC (OCR Auto-Fill)')
-                      : (language === 'my' ? 'မှတ်ပုံတင် Upload (ဖိုင်တွဲမည်)' : 'Upload NRC File')}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf,.svg"
-                    className="hidden"
-                    onChange={(e) => handleUploadFile(e, 'nrc-front')}
-                  />
-                </label>
                 {/* Quick Customer Picker */}
                 <select
                   onChange={(e) => handleSelectSenderCustomer(e.target.value)}
@@ -1493,117 +1368,29 @@ export const OutwardEntryView: React.FC = () => {
               />
             </div>
 
-            {/* OCR Function Checkbox (Default: Unchecked / Disabled) */}
-            <div className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 transition-all ${
-              isOcrEnabled
-                ? 'bg-emerald-950/40 border-emerald-500/50 shadow-xs'
-                : 'bg-slate-950/70 border-slate-800'
-            }`}>
-              <label htmlFor="outward-ocr-toggle-checkbox" className="flex items-center space-x-2.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  id="outward-ocr-toggle-checkbox"
-                  checked={isOcrEnabled}
-                  onChange={(e) => {
-                    const val = e.target.checked;
-                    setIsOcrEnabled(val);
-                    if (!val) {
-                      setNrcOcrResult(null);
-                      setIsScanningNrc(false);
-                    }
-                  }}
-                  className="w-4 h-4 rounded text-emerald-600 bg-slate-950 border-slate-600 focus:ring-emerald-500 cursor-pointer accent-emerald-500"
-                />
-                <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <Sparkles className={`w-3.5 h-3.5 ${isOcrEnabled ? 'text-emerald-400' : 'text-slate-400'}`} />
-                  <span>{language === 'my' ? 'AI OCR အလိုအလျောက် စာဖတ်စနစ်' : 'AI OCR Auto-Fill'}</span>
-                </span>
-              </label>
-
-              <div className="shrink-0">
-                {isOcrEnabled ? (
-                  <span className="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <span>ON (Active)</span>
-                  </span>
-                ) : (
-                  <span className="text-[10px] text-slate-400 font-medium">
-                    {language === 'my' ? 'Status: OFF (မလုပ်ပါ)' : 'Status: OFF'}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* OCR Auto-fill Scanning Indicator (Only when OCR is enabled) */}
-            {isScanningNrc && isOcrEnabled && (
-              <div className="bg-amber-950/60 border border-amber-500/50 rounded-xl p-3 text-amber-200 shadow-sm flex items-center justify-between animate-pulse">
-                <div className="flex items-center space-x-2.5">
-                  <Loader2 className="w-4 h-4 text-amber-400 animate-spin" />
-                  <span className="text-xs font-bold text-white">
-                    {language === 'my'
-                      ? '🔍 မှတ်ပုံတင်ကတ်ပြားအား AI Vision OCR ဖြင့် အသေးစိတ် စစ်ဆေးဖတ်ရှုနေပါသည်...'
-                      : '🔍 AI Vision OCR is scanning the NRC Card for handwritten/printed details...'}
-                  </span>
-                </div>
-                <span className="text-[10px] bg-amber-500/20 text-amber-300 font-mono font-bold px-2 py-0.5 rounded border border-amber-500/30">
-                  SCANNING
-                </span>
-              </div>
-            )}
-
-            {/* OCR Auto-fill Notification Banner (Only when OCR is enabled) */}
-            {nrcOcrResult && !isScanningNrc && isOcrEnabled && (
-              <div className="bg-emerald-950/70 border border-emerald-500/60 rounded-xl p-3 text-emerald-200 shadow-sm space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2 font-bold text-white text-xs">
-                    <Sparkles className="w-4 h-4 text-emerald-400 animate-pulse" />
-                    <span>
-                      {language === 'my'
-                        ? '✨ မှတ်ပုံတင်မှ အချက်အလက်များ အလိုအလျောက် ရယူဖြည့်သွင်းပြီးပါပြီ (Auto-Filled)'
-                        : '✨ NRC Card Details Auto-Extracted & Populated'}
-                    </span>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <span className="bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded font-mono font-bold text-[10px] border border-emerald-500/30">
-                      ✓ {nrcOcrResult.confidence}% {nrcOcrResult.method === 'AI_GEMINI_VISION' ? 'AI_VISION_OCR' : nrcOcrResult.method}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setNrcOcrResult(null)}
-                      className="text-slate-400 hover:text-white text-xs p-0.5 cursor-pointer"
-                      title="Close"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-black/40 p-2.5 rounded-lg border border-emerald-900/60 text-[11px] font-mono">
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">အမည် (Name):</span>
-                    <span className="text-white font-bold truncate block">{nrcOcrResult.nameEn || senderName}</span>
-                    {nrcOcrResult.nameMm && <span className="text-slate-300 text-[10px] truncate block">{nrcOcrResult.nameMm}</span>}
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">မှတ်ပုံတင်နံပတ် (NRC):</span>
-                    <span className="text-amber-300 font-bold block">{nrcOcrResult.nrcNumber || senderNrc}</span>
-                    {nrcOcrResult.nrcNumberMm && <span className="text-slate-400 text-[10px] block">{nrcOcrResult.nrcNumberMm}</span>}
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">မွေးသက္ကရာဇ် (DOB):</span>
-                    <span className="text-slate-200 block">{nrcOcrResult.dob || senderDateOfBirth || '-'}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">အဘအမည် (Father):</span>
-                    <span className="text-slate-200 truncate block">{nrcOcrResult.fatherName || senderFatherName || '-'}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Names & ID Type Switcher */}
+            {/* Sender Information Fields in Requested Order */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {/* 1. Original Country */}
+              <div>
+                <label className="block text-slate-400 mb-1 font-medium">
+                  {language === 'my' ? 'မူရင်းနိုင်ငံ (Original Country)' : 'Original Country'}
+                </label>
+                <select
+                  value={senderCountryCode}
+                  onChange={(e) => setSenderCountryCode(e.target.value)}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                >
+                  {db.countries.map(c => (
+                    <option key={c.id} value={c.code}>{c.flagEmoji} {language === 'my' ? c.nameMm : c.nameEn}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 2. Name */}
               <div className="relative">
-                <label className="block text-slate-400 mb-1 font-medium">{t.senderName} *</label>
+                <label className="block text-slate-400 mb-1 font-medium">
+                  {language === 'my' ? 'အမည် (Name)' : 'Name'} *
+                </label>
                 <input
                   type="text"
                   required
@@ -1661,466 +1448,110 @@ export const OutwardEntryView: React.FC = () => {
                 )}
               </div>
 
+              {/* 3. Occupation */}
               <div>
-                <label className="block text-slate-400 mb-1 font-medium">{t.senderNameMm}</label>
+                <label className="block text-slate-400 mb-1 font-medium">
+                  {language === 'my' ? 'အလုပ်အကိုင် (Occupation)' : 'Occupation'}
+                </label>
                 <input
                   type="text"
-                  value={senderNameMm}
-                  onChange={(e) => setSenderNameMm(e.target.value)}
-                  placeholder="e.g. ဦးဇော်ဝင်းထက်"
+                  value={senderOccupation}
+                  onChange={(e) => setSenderOccupation(e.target.value)}
+                  placeholder={language === 'my' ? 'အလုပ်အကိုင်' : 'e.g. Company Staff / Business'}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
                 />
               </div>
 
-              {/* ID Type Switcher & Number */}
-              <div className="sm:col-span-2 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-slate-300 font-bold text-xs flex items-center space-x-1.5">
-                      <FileCheck className="w-3.5 h-3.5 text-sky-400" />
-                      <span>{language === 'my' ? 'ငွေလွှဲသူ သက်သေခံကတ်ပြား အမျိုးအစား' : 'Sender Identity Document Type'}</span>
-                    </span>
-
-                    {/* User Login Country Default Badge */}
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border flex items-center gap-1.5 shadow-xs ${
-                      isMyanmarLogin
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                        : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-                    }`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${isMyanmarLogin ? 'bg-emerald-400' : 'bg-sky-400'} animate-pulse`} />
-                      <span>
-                        {isMyanmarLogin
-                          ? (language === 'my' ? '🇲🇲 Myanmar Login (Default: NRC)' : '🇲🇲 Myanmar Login (Default: NRC)')
-                          : (language === 'my' ? `🌐 ${currentCountry?.flagEmoji || ''} ${currentCountry?.nameEn || userCountryCode} Login (Default: Passport)` : `🌐 ${currentCountry?.flagEmoji || ''} ${currentCountry?.nameEn || userCountryCode} Login (Default: Passport)`)}
-                      </span>
-                    </span>
-                  </div>
-
-                  {/* Selector Switch */}
-                  <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-700 text-[11px]">
+              {/* 4. NRC / Passport */}
+              <div>
+                <div className="flex items-center justify-between mb-1 gap-1.5">
+                  <label className="text-slate-400 font-medium flex items-center gap-1">
+                    <span>{language === 'my' ? 'မှတ်ပုံတင် / နိုင်ငံကူးလက်မှတ် (NRC / Passport)' : 'NRC / Passport'} *</span>
+                    {senderIdType === 'NRC' && (
+                      senderMatch ? <span className="text-rose-400 font-bold">(FLAGGED)</span> : (senderNrc ? <span className="text-emerald-400">✓</span> : null)
+                    )}
+                  </label>
+                  <div className="inline-flex bg-slate-900 p-0.5 rounded-md border border-slate-700 text-[10px] shrink-0">
                     <button
                       type="button"
                       id="sender-id-type-nrc-btn"
                       onClick={() => setSenderIdType('NRC')}
-                      className={`px-3 py-1.5 rounded-md font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
+                      className={`px-2 py-0.5 rounded font-bold transition-all cursor-pointer ${
                         senderIdType === 'NRC'
-                          ? 'bg-emerald-600 text-white shadow-xs'
+                          ? 'bg-emerald-600 text-white'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      <FileText className="w-3 h-3" />
-                      <span>{language === 'my' ? 'မှတ်ပုံတင် (NRC)' : 'NRC Card'}</span>
-                      {isMyanmarLogin && (
-                        <span className="text-[9px] bg-emerald-800/90 text-emerald-100 font-bold px-1 py-0.2 rounded ml-1">
-                          {language === 'my' ? 'မူရင်း' : 'Default'}
-                        </span>
-                      )}
+                      NRC
                     </button>
                     <button
                       type="button"
                       id="sender-id-type-passport-btn"
                       onClick={() => setSenderIdType('PASSPORT')}
-                      className={`px-3 py-1.5 rounded-md font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
+                      className={`px-2 py-0.5 rounded font-bold transition-all cursor-pointer ${
                         senderIdType === 'PASSPORT'
-                          ? 'bg-sky-600 text-white shadow-xs'
+                          ? 'bg-sky-600 text-white'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      <FileCheck className="w-3 h-3" />
-                      <span>{language === 'my' ? 'နိုင်ငံကူးလက်မှတ် (Passport)' : 'Passport'}</span>
-                      {!isMyanmarLogin && (
-                        <span className="text-[9px] bg-sky-800/90 text-sky-100 font-bold px-1 py-0.2 rounded ml-1">
-                          {language === 'my' ? 'မူရင်း' : 'Default'}
-                        </span>
-                      )}
+                      Passport
                     </button>
                   </div>
                 </div>
-
                 {senderIdType === 'NRC' ? (
-                  <div>
-                    <label className="block text-slate-300 mb-1 font-semibold text-xs">
-                      {t.senderNrc} * {senderMatch ? <span className="text-rose-400 font-bold">(FLAGGED)</span> : <span className="text-emerald-400">✓</span>}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={senderNrc}
-                      onChange={(e) => setSenderNrc(e.target.value)}
-                      placeholder="12/BAHANA(N)184920"
-                      className={`w-full bg-slate-900 border rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:outline-none ${
-                        senderMatch ? 'border-rose-500 bg-rose-950/30' : 'border-slate-700 focus:border-emerald-500'
-                      }`}
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={senderNrc}
+                    onChange={(e) => setSenderNrc(e.target.value)}
+                    placeholder="12/BAHANA(N)184920"
+                    className={`w-full bg-slate-800 border rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:outline-none ${
+                      senderMatch ? 'border-rose-500 bg-rose-950/30' : 'border-slate-700 focus:border-emerald-500'
+                    }`}
+                  />
                 ) : (
-                  <div>
-                    <label className="block text-slate-300 mb-1 font-semibold text-xs">
-                      {t.senderPassbook} *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={senderPassport}
-                      onChange={(e) => setSenderPassport(e.target.value)}
-                      placeholder="MA-918234"
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:border-sky-500 focus:outline-none"
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={senderPassport}
+                    onChange={(e) => setSenderPassport(e.target.value)}
+                    placeholder="MA-918234"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                  />
                 )}
-
-                {/* SENDER IDENTITY DOCUMENTS (WORDS AND ROWS FOR NRC FRONT, NRC BACK, PASSPORT) */}
-                <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-slate-300 font-bold flex items-center gap-1.5">
-                      <Paperclip className="w-3.5 h-3.5 text-sky-400" />
-                      <span>{language === 'my' ? 'သက်သေခံကတ်ပြား ပူးတွဲဖိုင်များ' : 'Identity Document Attachments'}</span>
-                    </span>
-                    <button
-                      type="button"
-                      id="attach-both-nrc-btn"
-                      onClick={handleAttachBothNrc}
-                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold transition-all cursor-pointer hover:scale-[1.02]"
-                    >
-                      <Sparkles className="w-3 h-3 text-emerald-400" />
-                      <span>{language === 'my' ? '⚡ NRC ရှေ့/နောက် တစ်ပြိုင်နက်တွဲမည်' : '⚡ Attach Both NRC (Front & Back)'}</span>
-                    </button>
-                  </div>
-
-                  {/* ROWS FOR NRC FRONT, NRC BACK, PASSPORT */}
-                  <div className="divide-y divide-slate-800/80 rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden">
-                    {/* ROW 1: NRC FRONT */}
-                    <div className={`p-3 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      senderNrcFrontDoc ? 'bg-emerald-950/20' : 'hover:bg-slate-850/50'
-                    }`}>
-                      {/* Words: Document Name & Status */}
-                      <div className="flex items-start sm:items-center space-x-3 min-w-0">
-                        <div className={`p-2 rounded-lg shrink-0 ${
-                          senderNrcFrontDoc ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
-                        }`}>
-                          <FileText className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-xs text-white">
-                              {language === 'my' ? 'မှတ်ပုံတင် (အရှေ့ခြမ်း)' : 'NRC Front'}
-                            </span>
-                            {senderIdType === 'NRC' && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">
-                                {language === 'my' ? 'အဓိက ID' : 'Primary ID'}
-                              </span>
-                            )}
-                            {senderNrcFrontDoc ? (
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>{language === 'my' ? 'ပူးတွဲပြီး' : 'Attached'}</span>
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-slate-500 font-medium">
-                                {language === 'my' ? 'မပူးတွဲရသေးပါ' : 'Not Attached'}
-                              </span>
-                            )}
-                          </div>
-                          {/* File details by words */}
-                          {senderNrcFrontDoc ? (
-                            <div className="flex items-center space-x-2 text-[11px] font-mono text-slate-400">
-                              <span className="truncate max-w-[200px] sm:max-w-[280px] text-slate-300" title={senderNrcFrontDoc.name}>
-                                {senderNrcFrontDoc.name || 'NRC_Front.svg'}
-                              </span>
-                              <span className="text-emerald-400 shrink-0 font-semibold">{senderNrcFrontDoc.size || '18.4 KB'}</span>
-                            </div>
-                          ) : (
-                            <p className="text-[11px] text-slate-400">
-                              {language === 'my' ? 'မှတ်ပုံတင် အရှေ့မျက်နှာစာ ဖိုင် (JPG, PNG, PDF, SVG)' : 'Front side of NRC Card (JPG, PNG, PDF, SVG)'}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Action Buttons: If Attached show Preview Button */}
-                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                        {senderNrcFrontDoc ? (
-                          <>
-                            {/* PREVIEW BUTTON (If Attached) */}
-                            <button
-                              type="button"
-                              id="preview-sender-nrc-front-btn"
-                              onClick={() => openLightbox({
-                                title: language === 'my' ? 'မှတ်ပုံတင် အရှေ့ခြမ်း (NRC Front)' : "Sender's NRC Card (Front)",
-                                url: senderNrcFrontDoc.url,
-                                name: senderNrcFrontDoc.name,
-                                size: senderNrcFrontDoc.size,
-                                idNumber: senderNrc
-                              })}
-                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-[1.02]"
-                              title={language === 'my' ? 'အသေးစိတ် ကြည့်ရှုရန်' : 'Preview Attached Document'}
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>{language === 'my' ? 'Preview' : 'Preview'}</span>
-                            </button>
-
-                            {/* Replace Button */}
-                            <label className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors cursor-pointer">
-                              <Upload className="w-3 h-3 text-slate-400" />
-                              <span>{language === 'my' ? 'အစားထိုး' : 'Replace'}</span>
-                              <input
-                                type="file"
-                                accept="image/*,.pdf,.svg"
-                                className="hidden"
-                                onChange={(e) => handleUploadFile(e, 'nrc-front')}
-                              />
-                            </label>
-
-                            {/* Remove Button */}
-                            <button
-                              type="button"
-                              id="remove-sender-nrc-front-btn"
-                              onClick={() => handleRemoveDoc('nrc-front')}
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/80 text-slate-400 hover:text-rose-400 border border-slate-700 hover:border-rose-800 transition-colors cursor-pointer"
-                              title={language === 'my' ? 'ပယ်ဖျက်မည်' : 'Remove Attachment'}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          /* Only Upload Button when not attached */
-                          <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-[1.02]">
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>{language === 'my' ? 'ဖိုင်တင်မည်' : 'Upload'}</span>
-                            <input
-                              type="file"
-                              accept="image/*,.pdf,.svg"
-                              className="hidden"
-                              onChange={(e) => handleUploadFile(e, 'nrc-front')}
-                            />
-                          </label>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* ROW 2: NRC BACK */}
-                    <div className={`p-3 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      senderNrcBackDoc ? 'bg-emerald-950/20' : 'hover:bg-slate-850/50'
-                    }`}>
-                      {/* Words: Document Name & Status */}
-                      <div className="flex items-start sm:items-center space-x-3 min-w-0">
-                        <div className={`p-2 rounded-lg shrink-0 ${
-                          senderNrcBackDoc ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
-                        }`}>
-                          <FileText className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-xs text-white">
-                              {language === 'my' ? 'မှတ်ပုံတင် (အနောက်ခြမ်း)' : 'NRC Back'}
-                            </span>
-                            {senderIdType === 'NRC' && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">
-                                {language === 'my' ? 'အဓိက ID' : 'Primary ID'}
-                              </span>
-                            )}
-                            {senderNrcBackDoc ? (
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>{language === 'my' ? 'ပူးတွဲပြီး' : 'Attached'}</span>
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-slate-500 font-medium">
-                                {language === 'my' ? 'မပူးတွဲရသေးပါ' : 'Not Attached'}
-                              </span>
-                            )}
-                          </div>
-                          {/* File details by words */}
-                          {senderNrcBackDoc ? (
-                            <div className="flex items-center space-x-2 text-[11px] font-mono text-slate-400">
-                              <span className="truncate max-w-[200px] sm:max-w-[280px] text-slate-300" title={senderNrcBackDoc.name}>
-                                {senderNrcBackDoc.name || 'NRC_Back.svg'}
-                              </span>
-                              <span className="text-emerald-400 shrink-0 font-semibold">{senderNrcBackDoc.size || '16.2 KB'}</span>
-                            </div>
-                          ) : (
-                            <p className="text-[11px] text-slate-400">
-                              {language === 'my' ? 'မှတ်ပုံတင် အနောက်မျက်နှာစာ ဖိုင် (လိပ်စာ/သွေးအုပ်စု)' : 'Back side of NRC Card (Address & details)'}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Action Buttons: If Attached show Preview Button */}
-                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                        {senderNrcBackDoc ? (
-                          <>
-                            {/* PREVIEW BUTTON (If Attached) */}
-                            <button
-                              type="button"
-                              id="preview-sender-nrc-back-btn"
-                              onClick={() => openLightbox({
-                                title: language === 'my' ? 'မှတ်ပုံတင် အနောက်ခြမ်း (NRC Back)' : "Sender's NRC Card (Back)",
-                                url: senderNrcBackDoc.url,
-                                name: senderNrcBackDoc.name,
-                                size: senderNrcBackDoc.size,
-                                idNumber: senderNrc
-                              })}
-                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-[1.02]"
-                              title={language === 'my' ? 'အသေးစိတ် ကြည့်ရှုရန်' : 'Preview Attached Document'}
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>{language === 'my' ? 'Preview' : 'Preview'}</span>
-                            </button>
-
-                            {/* Replace Button */}
-                            <label className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors cursor-pointer">
-                              <Upload className="w-3 h-3 text-slate-400" />
-                              <span>{language === 'my' ? 'အစားထိုး' : 'Replace'}</span>
-                              <input
-                                type="file"
-                                accept="image/*,.pdf,.svg"
-                                className="hidden"
-                                onChange={(e) => handleUploadFile(e, 'nrc-back')}
-                              />
-                            </label>
-
-                            {/* Remove Button */}
-                            <button
-                              type="button"
-                              id="remove-sender-nrc-back-btn"
-                              onClick={() => handleRemoveDoc('nrc-back')}
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/80 text-slate-400 hover:text-rose-400 border border-slate-700 hover:border-rose-800 transition-colors cursor-pointer"
-                              title={language === 'my' ? 'ပယ်ဖျက်မည်' : 'Remove Attachment'}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          /* Only Upload Button when not attached */
-                          <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-[1.02]">
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>{language === 'my' ? 'ဖိုင်တင်မည်' : 'Upload'}</span>
-                            <input
-                              type="file"
-                              accept="image/*,.pdf,.svg"
-                              className="hidden"
-                              onChange={(e) => handleUploadFile(e, 'nrc-back')}
-                            />
-                          </label>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* ROW 3: PASSPORT */}
-                    <div className={`p-3 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      senderPassportDoc ? 'bg-sky-950/20' : 'hover:bg-slate-850/50'
-                    }`}>
-                      {/* Words: Document Name & Status */}
-                      <div className="flex items-start sm:items-center space-x-3 min-w-0">
-                        <div className={`p-2 rounded-lg shrink-0 ${
-                          senderPassportDoc ? 'bg-sky-500/20 text-sky-400' : 'bg-slate-800 text-slate-400'
-                        }`}>
-                          <FileCheck className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-xs text-white">
-                              {language === 'my' ? 'နိုင်ငံကူးလက်မှတ် (Passport)' : 'Passport'}
-                            </span>
-                            {senderIdType === 'PASSPORT' && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30">
-                                {language === 'my' ? 'အဓိက ID' : 'Primary ID'}
-                              </span>
-                            )}
-                            {senderPassportDoc ? (
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded border border-sky-500/20">
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>{language === 'my' ? 'ပူးတွဲပြီး' : 'Attached'}</span>
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-slate-500 font-medium">
-                                {language === 'my' ? 'မပူးတွဲရသေးပါ' : 'Not Attached'}
-                              </span>
-                            )}
-                          </div>
-                          {/* File details by words */}
-                          {senderPassportDoc ? (
-                            <div className="flex items-center space-x-2 text-[11px] font-mono text-slate-400">
-                              <span className="truncate max-w-[200px] sm:max-w-[280px] text-slate-300" title={senderPassportDoc.name}>
-                                {senderPassportDoc.name || 'Passport.svg'}
-                              </span>
-                              <span className="text-sky-400 shrink-0 font-semibold">{senderPassportDoc.size || '24.1 KB'}</span>
-                            </div>
-                          ) : (
-                            <p className="text-[11px] text-slate-400">
-                              {language === 'my' ? 'နိုင်ငံကူးလက်မှတ် မူရင်း စာမျက်နှာ ဖိုင် (JPG, PNG, PDF, SVG)' : 'Passport bio page document (JPG, PNG, PDF, SVG)'}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Action Buttons: If Attached show Preview Button */}
-                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                        {senderPassportDoc ? (
-                          <>
-                            {/* PREVIEW BUTTON (If Attached) */}
-                            <button
-                              type="button"
-                              id="preview-sender-passport-btn"
-                              onClick={() => openLightbox({
-                                title: language === 'my' ? 'နိုင်ငံကူးလက်မှတ် (Passport)' : "Sender's Passport",
-                                url: senderPassportDoc.url,
-                                name: senderPassportDoc.name,
-                                size: senderPassportDoc.size,
-                                idNumber: senderPassport
-                              })}
-                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-[1.02]"
-                              title={language === 'my' ? 'အသေးစိတ် ကြည့်ရှုရန်' : 'Preview Attached Document'}
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>{language === 'my' ? 'Preview' : 'Preview'}</span>
-                            </button>
-
-                            {/* Replace Button */}
-                            <label className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors cursor-pointer">
-                              <Upload className="w-3 h-3 text-slate-400" />
-                              <span>{language === 'my' ? 'အစားထိုး' : 'Replace'}</span>
-                              <input
-                                type="file"
-                                accept="image/*,.pdf,.svg"
-                                className="hidden"
-                                onChange={(e) => handleUploadFile(e, 'passport')}
-                              />
-                            </label>
-
-                            {/* Remove Button */}
-                            <button
-                              type="button"
-                              id="remove-sender-passport-btn"
-                              onClick={() => handleRemoveDoc('passport')}
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/80 text-slate-400 hover:text-rose-400 border border-slate-700 hover:border-rose-800 transition-colors cursor-pointer"
-                              title={language === 'my' ? 'ပယ်ဖျက်မည်' : 'Remove Attachment'}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          /* Only Upload Button when not attached */
-                          <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-[1.02]">
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>{language === 'my' ? 'ဖိုင်တင်မည်' : 'Upload'}</span>
-                            <input
-                              type="file"
-                              accept="image/*,.pdf,.svg"
-                              className="hidden"
-                              onChange={(e) => handleUploadFile(e, 'passport')}
-                            />
-                          </label>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
               </div>
 
+              {/* 5. Date of Birth (DD/MM/YYYY) */}
               <div>
-                <label className="block text-slate-400 mb-1 font-medium">{t.senderPhone} *</label>
+                <DobDatePicker
+                  id="sender-dob-entry"
+                  label={language === 'my' ? 'မွေးသက္ကရာဇ် (Date of Birth - DD/MM/YYYY)' : 'Date of Birth (DD/MM/YYYY)'}
+                  placeholder="DD/MM/YYYY"
+                  value={senderDateOfBirth}
+                  onChange={(formattedDob) => setSenderDateOfBirth(formattedDob)}
+                  language={language}
+                />
+              </div>
+
+              {/* 6. Father Name */}
+              <div>
+                <label className="block text-slate-400 mb-1 font-medium">
+                  {language === 'my' ? 'အဘအမည် (Father Name)' : 'Father Name'}
+                </label>
+                <input
+                  type="text"
+                  value={senderFatherName}
+                  onChange={(e) => setSenderFatherName(e.target.value)}
+                  placeholder={language === 'my' ? 'အဘအမည်' : 'e.g. U Tin Aung'}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              {/* 7. Phone No */}
+              <div>
+                <label className="block text-slate-400 mb-1 font-medium">
+                  {language === 'my' ? 'ဖုန်းနံပါတ် (Phone No)' : 'Phone No'} *
+                </label>
                 <input
                   type="text"
                   required
@@ -2131,87 +1562,90 @@ export const OutwardEntryView: React.FC = () => {
                 />
               </div>
 
+              {/* 8. Address */}
               <div>
-                <label className="block text-slate-400 mb-1 font-medium">{t.senderCountry}</label>
-                <select
-                  value={senderCountryCode}
-                  onChange={(e) => setSenderCountryCode(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
-                >
-                  {db.countries.map(c => (
-                    <option key={c.id} value={c.code}>{c.flagEmoji} {language === 'my' ? c.nameMm : c.nameEn}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="sm:col-span-2">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-400 font-medium flex items-center gap-1.5">
-                    <span>{t.senderAddress}</span>
-                    {senderNrcBackDoc && (
-                      <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded font-mono font-normal">
-                        ✓ {language === 'my' ? 'NRC အနောက်ခြမ်းမှ Auto ဖတ်ယူပြီး' : 'Scanned from NRC Back'}
-                      </span>
-                    )}
-                  </label>
-                  {isScanningNrc && (
-                    <span className="text-[10px] text-sky-400 animate-pulse flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
-                      <span>{language === 'my' ? 'လိပ်စာ ဖတ်ရှုနေပါသည်...' : 'Scanning address...'}</span>
-                    </span>
-                  )}
-                </div>
+                <label className="block text-slate-400 mb-1 font-medium">
+                  {language === 'my' ? 'နေရပ်လိပ်စာ (Address)' : 'Address'}
+                </label>
                 <input
                   type="text"
                   value={senderAddress}
                   onChange={(e) => setSenderAddress(e.target.value)}
-                  placeholder="e.g. အလွမ်းဆွတ်ကျေးရွာ၊ သန်လျင်မြို့"
+                  placeholder={language === 'my' ? 'နေရပ်လိပ်စာ' : 'e.g. No. 12, Bahan Rd, Yangon'}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none font-medium"
                 />
               </div>
 
-              <div>
-                <label className="block text-slate-400 mb-1 font-medium">{language === 'my' ? 'အဘအမည် (Father Name)' : 'Father Name'}</label>
-                <input
-                  type="text"
-                  value={senderFatherName}
-                  onChange={(e) => setSenderFatherName(e.target.value)}
-                  placeholder={language === 'my' ? 'အဘအမည် (Blank)' : 'Father Name (Blank)'}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-400 mb-1 font-medium">{language === 'my' ? 'အလုပ်အကိုင် (Occupation)' : 'Occupation'}</label>
-                <input
-                  type="text"
-                  value={senderOccupation}
-                  onChange={(e) => setSenderOccupation(e.target.value)}
-                  placeholder={language === 'my' ? 'အလုပ်အကိုင် (Blank)' : 'Occupation (Blank)'}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-400 mb-1 font-medium">{language === 'my' ? 'ငွေကြေးရရှိရာ လမ်းကြောင်း (Source of Funds)' : 'Source of Funds'}</label>
-                <input
-                  type="text"
-                  value={senderSourceOfFund}
-                  onChange={(e) => setSenderSourceOfFund(e.target.value)}
-                  placeholder="Salary / Business Income"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <DobDatePicker
-                  id="sender-dob-entry"
-                  label={language === 'my' ? 'မွေးသက္ကရာဇ် (Date of Birth - DD/MM/YYYY)' : 'Date of Birth (DD/MM/YYYY)'}
-                  placeholder="DD/MM/YYYY"
-                  value={senderDateOfBirth}
-                  onChange={(formattedDob) => setSenderDateOfBirth(formattedDob)}
-                  language={language}
-                />
+              {/* 9. Attached File */}
+              <div className="sm:col-span-2">
+                <label className="block text-slate-400 mb-1 font-medium">
+                  {language === 'my' ? 'ပူးတွဲဖိုင် (Attached File)' : 'Attached File'}
+                </label>
+                {senderNrcFrontDoc ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-800/80 border border-emerald-500/40">
+                    <div className="flex items-center space-x-2 min-w-0">
+                      <Paperclip className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span className="font-mono text-xs text-white truncate max-w-[220px] sm:max-w-[300px]" title={senderNrcFrontDoc.name}>
+                        {senderNrcFrontDoc.name}
+                      </span>
+                      {senderNrcFrontDoc.size && (
+                        <span className="text-[11px] text-emerald-400 font-semibold shrink-0">({senderNrcFrontDoc.size})</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openLightbox({
+                          title: senderNrcFrontDoc.name || 'Attached File',
+                          url: senderNrcFrontDoc.url,
+                          name: senderNrcFrontDoc.name,
+                          type: senderNrcFrontDoc.type,
+                          size: senderNrcFrontDoc.size,
+                          idNumber: senderIdType === 'NRC' ? senderNrc : senderPassport
+                        })}
+                        className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>{language === 'my' ? 'ကြည့်ရန်' : 'Preview'}</span>
+                      </button>
+                      <label className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-semibold transition-colors cursor-pointer">
+                        <Upload className="w-3 h-3" />
+                        <span>{language === 'my' ? 'ပြောင်းမည်' : 'Replace'}</span>
+                        <input
+                          type="file"
+                          accept="image/*,.pdf,.svg,.doc,.docx"
+                          className="hidden"
+                          onChange={(e) => handleUploadFile(e, 'sender-file')}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDoc('nrc-front')}
+                        className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 text-slate-400 hover:text-rose-400 border border-slate-700 transition-colors cursor-pointer"
+                        title={language === 'my' ? 'ပယ်ဖျက်မည်' : 'Remove'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex items-center justify-between gap-2 w-full px-3 py-2 rounded-xl bg-slate-800 border border-dashed border-slate-600 hover:border-emerald-500/60 text-slate-300 cursor-pointer transition-colors">
+                    <span className="flex items-center space-x-2 text-slate-400">
+                      <Paperclip className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{language === 'my' ? 'ဖိုင်ရွေးချယ်ပူးတွဲပါ (JPG, PNG, PDF, DOC)...' : 'Choose a file to attach (JPG, PNG, PDF, DOC)...'}</span>
+                    </span>
+                    <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shrink-0">
+                      <Upload className="w-3 h-3" />
+                      <span>{language === 'my' ? 'ဖိုင်ရွေးမည်' : 'Attach File'}</span>
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf,.svg,.doc,.docx"
+                      className="hidden"
+                      onChange={(e) => handleUploadFile(e, 'sender-file')}
+                    />
+                  </label>
+                )}
               </div>
             </div>
           </div>
@@ -2803,8 +2237,40 @@ export const OutwardEntryView: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {/* 1. Destination Country */}
+                <div>
+                  <label className="block text-slate-400 mb-1 font-medium">
+                    {language === 'my' ? 'လက်ခံမည့်နိုင်ငံ (Destination Country)' : 'Destination Country'}
+                  </label>
+                  <select
+                    value={receiverCountryCode}
+                    onChange={(e) => {
+                      const newCountry = e.target.value;
+                      setReceiverCountryCode(newCountry);
+                      const country = db.countries.find(c => c.code === newCountry);
+                      if (country && country.currencyCode) {
+                        setTargetCurrency(country.currencyCode);
+                      }
+                      // Auto-select destination branch in the receiver's country if available
+                      const destBranch = db.branches.find(b => b.countryCode === newCountry && b.id !== sendingBranchId);
+                      if (destBranch) {
+                        setPayoutBranchId(destBranch.id);
+                      }
+                    }}
+                    disabled={scope === 'DOMESTIC'}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-sky-500 focus:outline-none disabled:opacity-60"
+                  >
+                    {db.countries.map(c => (
+                      <option key={c.id} value={c.code}>{c.flagEmoji} {language === 'my' ? c.nameMm : c.nameEn}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 2. Name */}
                 <div className="relative">
-                  <label className="block text-slate-400 mb-1 font-medium">{t.receiverName} *</label>
+                  <label className="block text-slate-400 mb-1 font-medium">
+                    {language === 'my' ? 'အမည် (Name)' : 'Name'} *
+                  </label>
                   <input
                     type="text"
                     required
@@ -2862,45 +2328,67 @@ export const OutwardEntryView: React.FC = () => {
                   )}
                 </div>
 
+                {/* 3. Occupation */}
                 <div>
-                  <label className="block text-slate-400 mb-1 font-medium">{t.receiverNameMm}</label>
+                  <label className="block text-slate-400 mb-1 font-medium">
+                    {language === 'my' ? 'အလုပ်အကိုင် (Occupation)' : 'Occupation'}
+                  </label>
                   <input
                     type="text"
-                    value={receiverNameMm}
-                    onChange={(e) => setReceiverNameMm(e.target.value)}
-                    placeholder="e.g. မဆုမြတ်ထက်"
+                    value={receiverOccupation}
+                    onChange={(e) => setReceiverOccupation(e.target.value)}
+                    placeholder={language === 'my' ? 'အလုပ်အကိုင်' : 'e.g. Company Staff / Business'}
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
                   />
                 </div>
 
+                {/* 4. NRC / Passport */}
                 <div>
                   <label className="block text-slate-400 mb-1 font-medium">
-                    {t.receiverNrc} {receiverMatch ? <span className="text-rose-400 font-bold">(FLAGGED)</span> : ''}
+                    {language === 'my' ? 'မှတ်ပုံတင် / နိုင်ငံကူးလက်မှတ် (NRC / Passport)' : 'NRC / Passport'} {receiverMatch ? <span className="text-rose-400 font-bold">(FLAGGED)</span> : ''}
                   </label>
                   <input
                     type="text"
                     value={receiverNrc}
                     onChange={(e) => setReceiverNrc(e.target.value)}
-                    placeholder="12/BAHANA(N)291840 or Foreign ID"
+                    placeholder="12/BAHANA(N)291840 or Passport No"
                     className={`w-full bg-slate-800 border rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:outline-none ${
                       receiverMatch ? 'border-rose-500 bg-rose-950/30' : 'border-slate-700 focus:border-sky-500'
                     }`}
                   />
                 </div>
 
+                {/* 5. Date of Birth (DD/MM/YYYY) */}
                 <div>
-                  <label className="block text-slate-400 mb-1 font-medium">{t.receiverPassbook}</label>
-                  <input
-                    type="text"
-                    value={receiverPassport}
-                    onChange={(e) => setReceiverPassport(e.target.value)}
-                    placeholder="Passport No / ID"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                  <DobDatePicker
+                    id="receiver-dob-entry"
+                    label={language === 'my' ? 'မွေးသက္ကရာဇ် (Date of Birth - DD/MM/YYYY)' : 'Date of Birth (DD/MM/YYYY)'}
+                    placeholder="DD/MM/YYYY"
+                    value={receiverDateOfBirth}
+                    onChange={(formattedDob) => setReceiverDateOfBirth(formattedDob)}
+                    language={language}
                   />
                 </div>
 
+                {/* 6. Father Name */}
                 <div>
-                  <label className="block text-slate-400 mb-1 font-medium">{t.receiverPhone} *</label>
+                  <label className="block text-slate-400 mb-1 font-medium">
+                    {language === 'my' ? 'အဘအမည် (Father Name)' : 'Father Name'}
+                  </label>
+                  <input
+                    type="text"
+                    value={receiverFatherName}
+                    onChange={(e) => setReceiverFatherName(e.target.value)}
+                    placeholder={language === 'my' ? 'အဘအမည်' : 'e.g. U Mya Maung'}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                  />
+                </div>
+
+                {/* 7. Phone No */}
+                <div>
+                  <label className="block text-slate-400 mb-1 font-medium">
+                    {language === 'my' ? 'ဖုန်းနံပါတ် (Phone No)' : 'Phone No'} *
+                  </label>
                   <input
                     type="text"
                     required
@@ -2911,34 +2399,11 @@ export const OutwardEntryView: React.FC = () => {
                   />
                 </div>
 
+                {/* 8. Address */}
                 <div>
-                  <label className="block text-slate-400 mb-1 font-medium">{t.receiverCountry}</label>
-                  <select
-                    value={receiverCountryCode}
-                    onChange={(e) => {
-                      const newCountry = e.target.value;
-                      setReceiverCountryCode(newCountry);
-                      const country = db.countries.find(c => c.code === newCountry);
-                      if (country && country.currencyCode) {
-                        setTargetCurrency(country.currencyCode);
-                      }
-                      // Auto-select destination branch in the receiver's country if available
-                      const destBranch = db.branches.find(b => b.countryCode === newCountry && b.id !== sendingBranchId);
-                      if (destBranch) {
-                        setPayoutBranchId(destBranch.id);
-                      }
-                    }}
-                    disabled={scope === 'DOMESTIC'}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-sky-500 focus:outline-none disabled:opacity-60"
-                  >
-                    {db.countries.map(c => (
-                      <option key={c.id} value={c.code}>{c.flagEmoji} {language === 'my' ? c.nameMm : c.nameEn}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-slate-400 mb-1 font-medium">{t.receiverAddress}</label>
+                  <label className="block text-slate-400 mb-1 font-medium">
+                    {language === 'my' ? 'နေရပ်လိပ်စာ (Address)' : 'Address'}
+                  </label>
                   <input
                     type="text"
                     value={receiverAddress}
@@ -3014,9 +2479,11 @@ export const OutwardEntryView: React.FC = () => {
               </p>
             </div>
 
-            {/* Purpose */}
+            {/* Purpose of Remittance */}
             <div>
-              <label className="block text-slate-400 mb-1 font-medium">{t.purposeOfRemit} *</label>
+              <label className="block text-slate-400 mb-1 font-medium">
+                {language === 'my' ? 'ငွေလွှဲရည်ရွယ်ချက် (Purpose of Remittance)' : 'Purpose of Remittance'} *
+              </label>
               <select
                 value={purposeId}
                 onChange={(e) => setPurposeId(e.target.value)}
@@ -3032,7 +2499,9 @@ export const OutwardEntryView: React.FC = () => {
 
             {/* Payout Method */}
             <div>
-              <label className="block text-slate-400 mb-1 font-medium">{t.payoutMethod}</label>
+              <label className="block text-slate-400 mb-1 font-medium">
+                {language === 'my' ? 'ငွေထုတ်ပေးမည့်ပုံစံ (Payout Method)' : 'Payout Method'}
+              </label>
               <select
                 value={payoutMethod}
                 onChange={(e) => setPayoutMethod(e.target.value as PayoutMethod)}
@@ -3044,9 +2513,11 @@ export const OutwardEntryView: React.FC = () => {
               </select>
             </div>
 
-            {/* Partner Company / Bank */}
-            <div>
-              <label className="block text-slate-400 mb-1 font-medium">{t.partnerCompany}</label>
+            {/* Partner Bank / Agent */}
+            <div className="sm:col-span-2">
+              <label className="block text-slate-400 mb-1 font-medium">
+                {language === 'my' ? 'မိတ်ဖက်ဘဏ် / အေးဂျင့် (Partner Bank/ Agent)' : 'Partner Bank/ Agent'}
+              </label>
               <select
                 value={partnerCompanyId}
                 onChange={(e) => setPartnerCompanyId(e.target.value)}
@@ -3060,9 +2531,11 @@ export const OutwardEntryView: React.FC = () => {
               </select>
             </div>
 
-            {/* Note */}
+            {/* Note / Memo */}
             <div className="sm:col-span-2">
-              <label className="block text-slate-400 mb-1 font-medium">{t.noteOrRemarks}</label>
+              <label className="block text-slate-400 mb-1 font-medium">
+                {language === 'my' ? 'မှတ်ချက် (Note / Memo)' : 'Note / Memo'}
+              </label>
               <input
                 type="text"
                 value={senderNote}
@@ -3070,255 +2543,6 @@ export const OutwardEntryView: React.FC = () => {
                 placeholder="e.g. Overseas education fee payment NUS Fall Semester"
                 className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
               />
-            </div>
-
-            {/* Attach Deposit Proof Section */}
-            <div className="sm:col-span-2 bg-slate-950/80 border border-slate-700/80 rounded-2xl p-4.5 space-y-4 shadow-md">
-              {/* Header & Category Switcher */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
-                <div className="space-y-0.5">
-                  <div className="flex items-center space-x-2">
-                    <span className="w-7 h-7 rounded-lg bg-[#D1F2EB] text-black border border-[#85D4C3] flex items-center justify-center">
-                      <Receipt className="w-4 h-4 text-black" />
-                    </span>
-                    <h4 className="text-sm font-bold text-white tracking-wide">
-                      {language === 'my' ? 'ငွေသွင်းပြေစာ ပူးတွဲဖိုင် (Attach Deposit Proof)' : 'Attach Deposit Proof'}
-                    </h4>
-                    <span className="px-2 py-0.5 rounded-full bg-[#D1F2EB] text-black border border-[#85D4C3] text-[10px] font-bold">
-                      {scope === 'DOMESTIC' 
-                        ? (language === 'my' ? 'ပြည်တွင်းငွေလွှဲ' : 'Domestic Remittance')
-                        : (language === 'my' ? 'အပြည်ပြည်ဆိုင်ရာငွေလွှဲ' : 'International Remittance')}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400">
-                    {language === 'my'
-                      ? 'ငွေလွှဲဆောင်ရွက်မှုအတွက် ဘဏ်ငွေသွင်းပြေစာ (Deposit Slip) သို့မဟုတ် အထောက်အထားစာရွက်စာတမ်း ပူးတွဲထည့်သွင်းနိုင်ပါသည်'
-                      : 'Attach Bank Cash Deposit Receipt or other supporting voucher for compliance & verification'}
-                  </p>
-                </div>
-
-                {/* Category Tabs */}
-                <div className="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-700 text-xs shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProofCategory('DEPOSIT_RECEIPT');
-                      if (depositReceiptDoc?.name) setProofDocumentName(depositReceiptDoc.name);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-                      proofCategory === 'DEPOSIT_RECEIPT'
-                        ? 'bg-[#D1F2EB] text-black border border-[#85D4C3] shadow-xs'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <Receipt className="w-3.5 h-3.5 text-black" />
-                    <span>{language === 'my' ? 'ဘဏ်ငွေသွင်းပြေစာ (Deposit Slip)' : 'Deposit Slip'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProofCategory('CUSTOM')}
-                    className={`px-3 py-1.5 rounded-lg font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-                      proofCategory === 'CUSTOM'
-                        ? 'bg-[#D1F2EB] text-black border border-[#85D4C3] shadow-xs'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <Layers className="w-3.5 h-3.5 text-black" />
-                    <span>{language === 'my' ? 'အခြားပူးတွဲဖိုင်' : 'Other Doc'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* CATEGORY 2: BANK DEPOSIT SLIP VOUCHER */}
-              {proofCategory === 'DEPOSIT_RECEIPT' && (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#D1F2EB] p-2.5 rounded-xl border border-[#85D4C3]">
-                    <div className="text-xs text-black font-semibold flex items-center space-x-2">
-                      <Receipt className="w-4 h-4 text-black shrink-0" />
-                      <span>
-                        {language === 'my'
-                          ? 'ဘဏ်ငွေသွင်းပြေစာ (Bank Cash Deposit Slip) ပူးတွဲစနစ် - ငွေသွင်းသူ၊ ဘဏ်ခွဲနှင့် တံဆိပ်တုံး ပါဝင်သော ပြေစာ'
-                          : 'Bank Cash Deposit Slip Voucher Proof (Includes depositor, branch seal, and verification stamps)'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handleAttachSampleDepositSlip}
-                        className="inline-flex items-center space-x-1 px-3 py-1 rounded-lg bg-[#D1F2EB] hover:bg-[#b2e0d4] text-black border border-[#85D4C3] text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-[1.02]"
-                      >
-                        <Sparkles className="w-3 h-3 text-black" />
-                        <span>{language === 'my' ? '⚡ ငွေသွင်းပြေစာ နမူနာ ထုတ်ယူတွဲမည်' : '⚡ Generate Deposit Slip Voucher'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {depositReceiptDoc?.url ? (
-                    <div className="rounded-xl border border-slate-800 bg-slate-900/80 overflow-hidden">
-                      <div className="p-3 bg-sky-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        {/* Words: Document Name, Details & Status */}
-                        <div className="flex items-start sm:items-center space-x-3 min-w-0">
-                          <div className="p-2 rounded-lg shrink-0 bg-sky-500/20 text-sky-400">
-                            <Receipt className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-xs text-white">
-                                {language === 'my' ? 'ဘဏ်ငွေသွင်းပြေစာ ဘောက်ချာ' : 'Bank Cash Deposit Receipt Voucher'}
-                              </span>
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-sky-300 bg-sky-500/20 px-1.5 py-0.5 rounded border border-sky-500/30">
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>{language === 'my' ? 'ပူးတွဲပြီး' : 'Attached'}</span>
-                              </span>
-                            </div>
-                            <div className="flex items-center space-x-2 text-[11px] font-mono text-slate-400">
-                              <span className="truncate max-w-[200px] sm:max-w-[320px] text-slate-300" title={depositReceiptDoc.name}>
-                                {depositReceiptDoc.name || 'Deposit_Receipt_Voucher.svg'}
-                              </span>
-                              <span className="text-sky-400 shrink-0 font-semibold">{depositReceiptDoc.size || '22.5 KB'}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Action Buttons: Preview, Replace, Remove */}
-                        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                          <button
-                            type="button"
-                            id="preview-deposit-slip-btn"
-                            onClick={() => openLightbox({
-                              title: language === 'my' ? 'ဘဏ်ငွေသွင်းပြေစာ (Bank Cash Deposit Receipt)' : 'Bank Cash Deposit Receipt Voucher',
-                              url: depositReceiptDoc.url,
-                              name: depositReceiptDoc.name,
-                              size: depositReceiptDoc.size,
-                              idNumber: senderNrc || 'Cash Deposit'
-                            })}
-                            className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 text-xs font-bold transition-all cursor-pointer hover:scale-[1.02]"
-                            title={language === 'my' ? 'အသေးစိတ် ကြည့်ရှုရန်' : 'Preview Attached Document'}
-                          >
-                            <Eye className="w-3.5 h-3.5 text-sky-400" />
-                            <span>Preview</span>
-                          </button>
-
-                          <label className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs">
-                            <Upload className="w-3 h-3" />
-                            <span>{language === 'my' ? 'အစားထိုး' : 'Replace'}</span>
-                            <input
-                              type="file"
-                              accept="image/*,.pdf,.svg"
-                              className="hidden"
-                              onChange={(e) => handleUploadFile(e, 'deposit')}
-                            />
-                          </label>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveDoc('deposit')}
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-400 border border-slate-700 cursor-pointer transition-colors"
-                            title={language === 'my' ? 'ပယ်ဖျက်မည်' : 'Remove Attachment'}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="border border-dashed border-slate-700 hover:border-slate-500 rounded-xl p-5 text-center space-y-3 transition-colors bg-slate-900/50">
-                      <div className="w-10 h-10 rounded-full bg-[#D1F2EB] text-black border border-[#85D4C3] flex items-center justify-center mx-auto">
-                        <Receipt className="w-5 h-5 text-black" />
-                      </div>
-                      <p className="text-xs text-slate-400 max-w-md mx-auto">
-                        {language === 'my'
-                          ? 'ဘဏ်ငွေသွင်းပြေစာ မတွဲရသေးပါ - အထက်ပါခလုတ်ဖြင့် ငွေသွင်းပြေစာ နမူနာ ထုတ်ယူနိုင်သလို ကောင်တာမှရရှိသည့် ပြေစာဓာတ်ပုံကိုလည်း တင်သွင်းနိုင်ပါသည်'
-                          : 'No deposit slip attached yet. You can auto-generate a sample bank deposit receipt voucher or upload a physical photo scan.'}
-                      </p>
-                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={handleAttachSampleDepositSlip}
-                          className="px-4 py-2 rounded-xl bg-[#D1F2EB] hover:bg-[#b2e0d4] text-black border border-[#85D4C3] text-xs font-bold transition-colors cursor-pointer"
-                        >
-                          + {language === 'my' ? 'ငွေသွင်းပြေစာ နမူနာ ထုတ်ယူတွဲမည်' : 'Generate Bank Deposit Slip'}
-                        </button>
-                        <label className="px-4 py-2 rounded-xl bg-[#D1F2EB] hover:bg-[#b2e0d4] text-black border border-[#85D4C3] text-xs font-bold transition-colors cursor-pointer flex items-center space-x-1.5 shadow-xs">
-                          <Upload className="w-4 h-4 text-black" />
-                          <span>{language === 'my' ? 'ငွေသွင်းပြေစာ ဓာတ်ပုံတင်မည်' : 'Upload Deposit Slip'}</span>
-                          <input
-                            type="file"
-                            accept="image/*,.pdf,.svg"
-                            className="hidden"
-                            onChange={(e) => handleUploadFile(e, 'deposit')}
-                          />
-                        </label>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* CATEGORY 3: CUSTOM / OTHER DOCUMENT */}
-              {proofCategory === 'CUSTOM' && (
-                <div className="space-y-3 bg-slate-900 border border-slate-800 rounded-xl p-4">
-                  <label className="block text-slate-300 text-xs font-medium mb-1">
-                    {language === 'my' ? 'စာရွက်စာတမ်း အမည် / ဖိုင်' : 'Supporting Document Name / File'}
-                  </label>
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <input
-                      type="text"
-                      value={proofDocumentName}
-                      onChange={(e) => setProofDocumentName(e.target.value)}
-                      placeholder="e.g. Deposit_Receipt_0902.pdf or Invoice_Proof.pdf"
-                      className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs placeholder-slate-500 focus:border-sky-500 focus:outline-none"
-                    />
-
-                    <label className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer flex items-center justify-center space-x-1.5 transition-colors">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{language === 'my' ? 'ဖိုင်ရွေးချယ်တင်မည်' : 'Choose File'}</span>
-                      <input
-                        type="file"
-                        accept="image/*,.pdf,.svg,.doc,.docx"
-                        className="hidden"
-                        onChange={(e) => handleUploadFile(e, 'custom')}
-                      />
-                    </label>
-                  </div>
-
-                  {customProofDoc && (
-                    <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 mt-2">
-                      <div className="flex items-center space-x-2 truncate">
-                        <FileCheck className="w-4 h-4 text-sky-400 shrink-0" />
-                        <span className="font-mono truncate">{customProofDoc.name}</span>
-                        <span className="text-slate-500">({customProofDoc.size})</span>
-                      </div>
-                      <div className="flex items-center space-x-1.5 shrink-0">
-                        {customProofDoc.url && (
-                          <button
-                            type="button"
-                            onClick={() => openLightbox({
-                              title: customProofDoc.name || 'Supporting Document',
-                              url: customProofDoc.url,
-                              name: customProofDoc.name,
-                              size: customProofDoc.size
-                            })}
-                            className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                            title="View"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveDoc('custom')}
-                          className="p-1 rounded bg-slate-800 hover:bg-rose-950 text-rose-400"
-                          title="Remove"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           </div>
 
