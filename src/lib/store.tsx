@@ -3124,18 +3124,33 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     );
   };
 
+  const extractApiErrorMessage = (errField: unknown, status: number, fallback: string): string => {
+    if (typeof errField === 'string' && errField.trim()) return errField.trim();
+    if (errField && typeof errField === 'object') {
+      const obj = errField as Record<string, unknown>;
+      if (typeof obj.message === 'string' && obj.message.trim()) return obj.message.trim();
+      if (typeof obj.code === 'string' && obj.code.trim()) return `${obj.code} (HTTP ${status})`;
+    }
+    return status ? `${fallback} (HTTP ${status})` : fallback;
+  };
+
   const fetchCbmCurrencies = useCallback(async () => {
     try {
       const res = await fetch('/api/cbm-currencies', {
         method: 'GET',
         headers: { Accept: 'application/json' },
       });
-      const data = await res.json();
+      let data: any = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
       if (!res.ok || !data?.success || !data?.currencies) {
         return {
           success: false,
           count: 0,
-          message: data?.error || 'Failed to fetch CBM currencies directory',
+          message: extractApiErrorMessage(data?.error, res.status, 'Failed to fetch CBM currencies directory'),
         };
       }
       setDb(prev => ({
@@ -3159,7 +3174,7 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       return {
         success: false,
         count: 0,
-        message: err?.message || 'Unable to connect to CBM Currencies API',
+        message: extractApiErrorMessage(err?.message || err, 0, 'Unable to connect to CBM Currencies API'),
       };
     }
   }, []);
@@ -3184,12 +3199,18 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           : Promise.resolve(null),
       ]);
 
-      const data = await ratesRes.json();
+      let data: any = null;
+      try {
+        data = await ratesRes.json();
+      } catch {
+        data = null;
+      }
+
       if (!ratesRes.ok || !data?.success || !data?.rates) {
         return {
           success: false,
           updatedCount: 0,
-          message: data?.error || 'Failed to fetch rates from CBM API',
+          message: extractApiErrorMessage(data?.error, ratesRes.status, 'Failed to fetch rates from CBM API'),
         };
       }
 
