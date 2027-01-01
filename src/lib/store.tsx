@@ -24,7 +24,8 @@ import {
   DefaultStatusConfig,
   MtoComplianceLimit,
   AllowanceItem,
-  CbmRateSyncMeta
+  CbmRateSyncMeta,
+  CbmRateType
 } from '../types';
 
 export type TableKey =
@@ -162,14 +163,31 @@ interface RemittanceContextType {
   getCorridorExchangeRate: (sourceCur: string, targetCur: string) => number;
   cbmMarketRateAutoSync: boolean;
   setCbmMarketRateAutoSync: (enabled: boolean) => void;
+  cbmRateType: CbmRateType;
+  setCbmRateType: (rateType: CbmRateType) => void;
   lastCbmRateSync?: CbmRateSyncMeta;
   isSyncingCbmRates: boolean;
-  syncCbmMarketRates: () => Promise<{
+  syncCbmMarketRates: (historyDateDdMmYyyy?: string, overrideRateType?: CbmRateType) => Promise<{
     success: boolean;
     updatedCount: number;
     cbmDate?: string;
     fetchedAt?: string;
     source?: string;
+    mode?: 'latest' | 'history';
+    rateType?: CbmRateType;
+    marketTradingAvailable?: boolean;
+    requestedDate?: string;
+    rates?: Record<string, number>;
+    rawRates?: Record<string, string>;
+    marketTradingRates?: Record<string, number>;
+    referenceRates?: Record<string, number>;
+    currencies?: Record<string, string>;
+    message: string;
+  }>;
+  fetchCbmCurrencies: () => Promise<{
+    success: boolean;
+    count: number;
+    currencies?: Record<string, string>;
     message: string;
   }>;
 
@@ -452,6 +470,7 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             cbmMarketRateAutoSync: typeof parsed.cbmMarketRateAutoSync === 'boolean'
               ? parsed.cbmMarketRateAutoSync
               : false,
+            cbmRateType: parsed.cbmRateType === 'REFERENCE' ? 'REFERENCE' : 'MARKET_TRADING',
             lastCbmRateSync: parsed.lastCbmRateSync || undefined,
           };
         }
@@ -3073,8 +3092,9 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
-  // CBM Market Rate Live Auto-Sync
+  // CBM Market Rate Live Auto-Sync (Supports both Market Trading Rate & Reference Rate)
   const cbmMarketRateAutoSync = Boolean(db.cbmMarketRateAutoSync);
+  const cbmRateType: CbmRateType = db.cbmRateType === 'REFERENCE' ? 'REFERENCE' : 'MARKET_TRADING';
   const lastCbmRateSync = db.lastCbmRateSync;
   const [isSyncingCbmRates, setIsSyncingCbmRates] = useState(false);
 
@@ -3091,22 +3111,114 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     );
   };
 
-  const syncCbmMarketRates = useCallback(async () => {
-    setIsSyncingCbmRates(true);
+  const setCbmRateType = (rateType: CbmRateType) => {
+    setDb(prev => ({
+      ...prev,
+      cbmRateType: rateType
+    }));
+    logActionDirect(
+      'UPDATE',
+      'EXCHANGE_RATE',
+      'CBM_RATE_TYPE',
+      `Switched CBM rate source to ${rateType === 'MARKET_TRADING' ? 'Market Trading Rate' : 'Reference Rate'}`
+    );
+  };
+
+  const fetchCbmCurrencies = useCallback(async () => {
     try {
-      const res = await fetch('/api/cbm-rates', {
+      const res = await fetch('/api/cbm-currencies', {
         method: 'GET',
         headers: { Accept: 'application/json' },
       });
       const data = await res.json();
-      if (!res.ok || !data?.success || !data?.rates) {
+      if (!res.ok || !data?.success || !data?.currencies) {
+        return {
+          success: false,
+          count: 0,
+          message: data?.error || 'Failed to fetch CBM currencies directory',
+        };
+      }
+      setDb(prev => ({
+        ...prev,
+        lastCbmRateSync: {
+          fetchedAt: prev.lastCbmRateSync?.fetchedAt || data.fetchedAt || new Date().toISOString(),
+          cbmDate: prev.lastCbmRateSync?.cbmDate || new Date().toISOString().split('T')[0],
+          source: prev.lastCbmRateSync?.source || data.source || 'https://forex.cbm.gov.mm/api/currencies',
+          updatedCount: prev.lastCbmRateSync?.updatedCount || 0,
+          ...prev.lastCbmRateSync,
+          currencies: data.currencies,
+        },
+      }));
+      return {
+        success: true,
+        count: Object.keys(data.currencies).length,
+        currencies: data.currencies as Record<string, string>,
+        message: `Loaded ${Object.keys(data.currencies).length} currencies from CBM API`,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        count: 0,
+        message: err?.message || 'Unable to connect to CBM Currencies API',
+      };
+    }
+  }, []);
+
+  const syncCbmMarketRates = useCallback(async (historyDateDdMmYyyy?: string, overrideRateType?: CbmRateType) => {
+    setIsSyncingCbmRates(true);
+    try {
+      const trimmedDate = typeof historyDateDdMmYyyy === 'string' ? historyDateDdMmYyyy.trim() : '';
+      const isHistory = trimmedDate.length > 0;
+      const desiredRateType: CbmRateType = overrideRateType || cbmRateType;
+      const endpoint = isHistory
+        ? `/api/cbm-history?date=${encodeURIComponent(trimmedDate)}`
+        : `/api/cbm-rates?rateType=${desiredRateType === 'REFERENCE' ? 'reference' : 'market'}`;
+
+      const existingCurrencies = db.lastCbmRateSync?.currencies;
+      const shouldFetchCurrencies = !existingCurrencies || Object.keys(existingCurrencies).length === 0;
+
+      const [ratesRes, currenciesRes] = await Promise.all([
+        fetch(endpoint, { method: 'GET', headers: { Accept: 'application/json' } }),
+        shouldFetchCurrencies
+          ? fetch('/api/cbm-currencies', { method: 'GET', headers: { Accept: 'application/json' } }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      const data = await ratesRes.json();
+      if (!ratesRes.ok || !data?.success || !data?.rates) {
         return {
           success: false,
           updatedCount: 0,
-          message: data?.error || 'Failed to fetch live rates from CBM API',
+          message: data?.error || 'Failed to fetch rates from CBM API',
         };
       }
 
+      let resolvedCurrencies: Record<string, string> | undefined = {
+        ...(existingCurrencies || {}),
+        ...(data.currencies || {}),
+      };
+      if (currenciesRes && currenciesRes.ok) {
+        try {
+          const curJson = await currenciesRes.json();
+          if (curJson?.success && curJson?.currencies) {
+            resolvedCurrencies = {
+              ...(resolvedCurrencies || {}),
+              ...curJson.currencies,
+            };
+          }
+        } catch {
+          // Non-fatal if currencies directory fails
+        }
+      }
+
+      const appliedRateType: CbmRateType = isHistory
+        ? 'REFERENCE'
+        : data.rateType === 'REFERENCE'
+          ? 'REFERENCE'
+          : 'MARKET_TRADING';
+
+      const marketTradingRates: Record<string, number> = data.marketTradingRates || {};
+      const referenceRates: Record<string, number> = data.referenceRates || data.rates || {};
       const cbmRates: Record<string, number> = data.rates;
       const today = new Date().toISOString().split('T')[0];
       const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -3123,6 +3235,9 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const fromCur = r.fromCurrency?.toUpperCase();
         const cbmBase = cbmRates[fromCur];
         if (!cbmBase || cbmBase <= 0) continue;
+
+        const refRate = referenceRates[fromCur];
+        const mktRate = marketTradingRates[fromCur];
 
         const allowance =
           activeRateAllowances.find(a => a.currency.toUpperCase() === fromCur) ||
@@ -3141,15 +3256,18 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
         finalTransferRate = Number(finalTransferRate.toFixed(2));
 
+        const rateLabel = appliedRateType === 'MARKET_TRADING' ? 'Market Trading' : 'Reference';
         updatedRates.push({
           ...r,
           transferRate: finalTransferRate,
-          cbmReferenceRate: cbmBase,
+          cbmReferenceRate: refRate ?? (appliedRateType === 'REFERENCE' ? cbmBase : r.cbmReferenceRate),
+          cbmMarketTradingRate: mktRate ?? (appliedRateType === 'MARKET_TRADING' ? cbmBase : r.cbmMarketTradingRate),
+          cbmRateType: appliedRateType,
           cbmSyncedAt: fetchedAt,
-          effectiveDate: today,
+          effectiveDate: isHistory ? cbmDate : today,
           effectiveTime: nowTime,
-          updatedBy: 'CBM Website API',
-          note: `CBM Official API (${cbmDate}): ${cbmBase} MMK${allowanceNote}`,
+          updatedBy: isHistory ? `CBM History API (${trimmedDate})` : `CBM ${rateLabel} Rate`,
+          note: `CBM ${rateLabel} (${cbmDate}): ${cbmBase} MMK${allowanceNote}`,
         });
       }
 
@@ -3157,13 +3275,26 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         await saveExchangeRatesBatch(updatedRates);
       }
 
+      const mode: 'latest' | 'history' = isHistory ? 'history' : 'latest';
       setDb(prev => ({
         ...prev,
         lastCbmRateSync: {
           fetchedAt,
           cbmDate,
-          source: data.source || 'https://forex.cbm.gov.mm/api/latest',
+          source: data.source || (isHistory ? `https://forex.cbm.gov.mm/api/history/${trimmedDate}` : 'https://forex.cbm.gov.mm/fxrate'),
           updatedCount: updatedRates.length,
+          mode,
+          rateType: appliedRateType,
+          marketTradingAvailable: Boolean(data.marketTradingAvailable),
+          requestedDate: isHistory ? trimmedDate : undefined,
+          rates: cbmRates,
+          rawRates: data.rawRates,
+          marketTradingRates,
+          rawMarketTradingRates: data.rawMarketTradingRates,
+          referenceRates,
+          rawReferenceRates: data.rawReferenceRates,
+          currencies: resolvedCurrencies,
+          per100Currencies: data.per100Currencies,
         },
       }));
 
@@ -3173,7 +3304,18 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         cbmDate,
         fetchedAt,
         source: data.source,
-        message: `Synced ${updatedRates.length} currency pairs from Central Bank of Myanmar API (${cbmDate})`,
+        mode,
+        rateType: appliedRateType,
+        marketTradingAvailable: Boolean(data.marketTradingAvailable),
+        requestedDate: isHistory ? trimmedDate : undefined,
+        rates: cbmRates,
+        rawRates: data.rawRates,
+        marketTradingRates,
+        referenceRates,
+        currencies: resolvedCurrencies,
+        message: isHistory
+          ? `Synced ${updatedRates.length} currency pairs from CBM History Reference API (${trimmedDate})`
+          : `Synced ${updatedRates.length} currency pairs from CBM ${appliedRateType === 'MARKET_TRADING' ? 'Market Trading Rate' : 'Reference Rate'} (${cbmDate})`,
       };
     } catch (err: any) {
       return {
@@ -3184,7 +3326,7 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     } finally {
       setIsSyncingCbmRates(false);
     }
-  }, [db.exchangeRates, db.allowances, saveExchangeRatesBatch]);
+  }, [db.exchangeRates, db.allowances, db.lastCbmRateSync?.currencies, cbmRateType, saveExchangeRatesBatch]);
 
   // Background auto-refresh every 5 minutes when CBM Market Rate Auto-Sync is ON
   const syncCbmMarketRatesRef = useRef(syncCbmMarketRates);
@@ -5479,9 +5621,12 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         getCorridorExchangeRate,
         cbmMarketRateAutoSync,
         setCbmMarketRateAutoSync,
+        cbmRateType,
+        setCbmRateType,
         lastCbmRateSync,
         isSyncingCbmRates,
         syncCbmMarketRates,
+        fetchCbmCurrencies,
         allowances,
         saveAllowance,
         deleteAllowance,

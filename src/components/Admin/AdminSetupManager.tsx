@@ -35,7 +35,10 @@ import {
   SlidersHorizontal,
   ArrowUpDown,
   Wallet,
-  Loader2
+  Loader2,
+  Calendar,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { useRemittance, getNextCleanId } from '../../lib/store';
 import { SetupSubTab } from '../Sidebar';
@@ -85,9 +88,12 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
     allowances,
     cbmMarketRateAutoSync,
     setCbmMarketRateAutoSync,
+    cbmRateType,
+    setCbmRateType,
     lastCbmRateSync,
     isSyncingCbmRates,
-    syncCbmMarketRates
+    syncCbmMarketRates,
+    fetchCbmCurrencies
   } = useRemittance();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -116,6 +122,10 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
   const [rateSuccessMessage, setRateSuccessMessage] = useState<string | null>(null);
   const [rateErrorMessage, setRateErrorMessage] = useState<string | null>(null);
   const [showPresetConfirmModal, setShowPresetConfirmModal] = useState(false);
+  const [cbmHistoryDateInput, setCbmHistoryDateInput] = useState(''); // DD-MM-YYYY
+  const [showCbmDirectory, setShowCbmDirectory] = useState(false);
+  const [cbmDirectorySearch, setCbmDirectorySearch] = useState('');
+  const [isLoadingCbmCurrencies, setIsLoadingCbmCurrencies] = useState(false);
 
   // Security Check: "Admin Setup ကို Admin Role ကဘဲလုပ်ခွင့်ရှိပါမယ်"
   if (currentUser.role !== 'ADMIN') {
@@ -652,14 +662,24 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
     setTimeout(() => setRateSuccessMessage(null), 5000);
   };
 
-  const handleSyncCbmNow = async () => {
+  const formatDdMmYyyyInput = (raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 8);
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 4) return `${digits.slice(0, 2)}-${digits.slice(2)}`;
+    return `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4)}`;
+  };
+
+  const handleSyncCbmNow = async (overrideType?: 'MARKET_TRADING' | 'REFERENCE') => {
     setRateErrorMessage(null);
-    const result = await syncCbmMarketRates();
+    const activeType = overrideType || cbmRateType;
+    const result = await syncCbmMarketRates(undefined, activeType);
     if (result.success) {
+      const typeLabelMy = result.rateType === 'MARKET_TRADING' ? 'Market Trading Rate' : 'Reference Rate';
+      const typeLabelEn = result.rateType === 'MARKET_TRADING' ? 'Market Trading Rate' : 'Reference Rate';
       setRateSuccessMessage(
         language === 'my'
-          ? `မြန်မာနိုင်ငံတော်ဗဟိုဘဏ် (CBM API - ${result.cbmDate || ''}) မှ ငွေကြေး ${result.updatedCount} ခု၏ Remittance / Transfer Rate (MMK) ကို အလိုအလျောက် Update လုပ်ပြီးပါပြီ။`
-          : `Auto-updated Remittance / Transfer Rate (MMK) for ${result.updatedCount} currency pairs from CBM Website API (${result.cbmDate || ''}).`
+          ? `မြန်မာနိုင်ငံတော်ဗဟိုဘဏ် (CBM ${typeLabelMy} - ${result.cbmDate || ''}) မှ ငွေကြေး ${result.updatedCount} ခု၏ Remittance / Transfer Rate (MMK) ကို အလိုအလျောက် Update လုပ်ပြီးပါပြီ။`
+          : `Auto-updated Remittance / Transfer Rate (MMK) for ${result.updatedCount} currency pairs from CBM ${typeLabelEn} (${result.cbmDate || ''}).`
       );
       setTimeout(() => setRateSuccessMessage(null), 6000);
     } else {
@@ -669,6 +689,90 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
           : `Failed to sync from CBM Website API: ${result.message || 'Connection Error'}`
       );
     }
+  };
+
+  const handleSwitchCbmRateType = async (nextType: 'MARKET_TRADING' | 'REFERENCE') => {
+    setCbmRateType(nextType);
+    await handleSyncCbmNow(nextType);
+  };
+
+  const handleFetchCbmHistory = async () => {
+    setRateErrorMessage(null);
+    const trimmed = cbmHistoryDateInput.trim();
+    if (!/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) {
+      setRateErrorMessage(
+        language === 'my'
+          ? 'ရက်စွဲကို DD-MM-YYYY ပုံစံဖြင့် မှန်ကန်စွာ ရိုက်ထည့်ပါ (ဥပမာ - 25-03-2025)'
+          : 'Please enter a valid date in DD-MM-YYYY format (e.g. 25-03-2025).'
+      );
+      return;
+    }
+
+    const result = await syncCbmMarketRates(trimmed);
+    if (result.success) {
+      setRateSuccessMessage(
+        language === 'my'
+          ? `CBM History Reference API (${trimmed}) မှ ငွေကြေး ${result.updatedCount} ခု၏ Remittance / Transfer Rate (MMK) ကို ရယူပြင်ဆင်ပြီးပါပြီ။`
+          : `Applied CBM History Reference API (${trimmed}) rates to ${result.updatedCount} currency pairs.`
+      );
+      setTimeout(() => setRateSuccessMessage(null), 6000);
+    } else {
+      setRateErrorMessage(
+        language === 'my'
+          ? `CBM History API (${trimmed}) ရယူ၍ မရပါ: ${result.message || 'No data'}`
+          : `Failed to fetch CBM History (${trimmed}): ${result.message || 'No data'}`
+      );
+    }
+  };
+
+  const handleToggleCbmDirectory = async () => {
+    const nextOpen = !showCbmDirectory;
+    setShowCbmDirectory(nextOpen);
+    if (nextOpen) {
+      const needsRates = !lastCbmRateSync?.rates || Object.keys(lastCbmRateSync.rates).length === 0;
+      const needsCurrencies = !lastCbmRateSync?.currencies || Object.keys(lastCbmRateSync.currencies).length === 0;
+      if (needsRates) {
+        await handleSyncCbmNow();
+      } else if (needsCurrencies) {
+        setIsLoadingCbmCurrencies(true);
+        await fetchCbmCurrencies();
+        setIsLoadingCbmCurrencies(false);
+      }
+    }
+  };
+
+  const handleAddCbmCurrencyPair = (code: string, rateVal: number, refVal?: number, marketVal?: number) => {
+    const upperCode = code.toUpperCase();
+    const existing = db.exchangeRates.find(
+      r => r.fromCurrency.toUpperCase() === upperCode && r.toCurrency.toUpperCase() === 'MMK'
+    );
+    if (existing) return;
+
+    const today = new Date().toISOString().split('T')[0];
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const nextId = getNextCleanId('EXR', db.exchangeRates, 3);
+    saveExchangeRate({
+      id: nextId,
+      fromCurrency: upperCode,
+      toCurrency: 'MMK',
+      buyRate: rateVal,
+      sellRate: rateVal,
+      transferRate: rateVal,
+      cbmReferenceRate: refVal,
+      cbmMarketTradingRate: marketVal,
+      cbmRateType: cbmRateType,
+      cbmSyncedAt: lastCbmRateSync?.fetchedAt || new Date().toISOString(),
+      effectiveDate: lastCbmRateSync?.cbmDate || today,
+      effectiveTime: nowTime,
+      updatedBy: 'CBM Website API',
+      note: `Added from CBM ${cbmRateType === 'MARKET_TRADING' ? 'Market Trading' : 'Reference'} Rate (${lastCbmRateSync?.cbmDate || today}): ${rateVal} MMK`,
+    });
+    setRateSuccessMessage(
+      language === 'my'
+        ? `${upperCode}/MMK (${rateVal.toLocaleString()} MMK) ကို Exchange Rates ဇယားထဲသို့ ထည့်သွင်းပြီးပါပြီ။`
+        : `Added ${upperCode}/MMK (${rateVal.toLocaleString()} MMK) from CBM API to Exchange Rates table.`
+    );
+    setTimeout(() => setRateSuccessMessage(null), 4000);
   };
 
   const handleToggleCbmMarketRate = async (checked: boolean) => {
@@ -1364,75 +1468,256 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
               </div>
             )}
 
-            {/* CBM Market Rate Live API Auto-Update Control Bar */}
-            <div className={`rounded-xl border p-3.5 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+            {/* CBM Market Rate Live API Auto-Update & History/Currencies Panel */}
+            <div className={`rounded-xl border p-4 transition-all space-y-3 ${
               cbmMarketRateAutoSync
                 ? 'bg-gradient-to-r from-sky-50 via-blue-50 to-indigo-50 border-blue-200 shadow-xs'
                 : 'bg-white border-slate-200'
             }`}>
-              <div className="flex items-start sm:items-center gap-3">
-                <label
-                  htmlFor="cbm-market-rate-checkbox"
-                  className="inline-flex items-center gap-2.5 cursor-pointer select-none"
-                >
-                  <input
-                    id="cbm-market-rate-checkbox"
-                    type="checkbox"
-                    checked={cbmMarketRateAutoSync}
-                    disabled={isSyncingCbmRates}
-                    onChange={(e) => handleToggleCbmMarketRate(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                  />
-                  <span className="text-xs sm:text-sm font-bold text-slate-900">
-                    {language === 'my'
-                      ? 'CBM Market Rate (ဗဟိုဘဏ် ဝဘ်ဆိုဒ် API Auto Update)'
-                      : 'CBM Market Rate (Auto-Update via CBM Website API)'}
-                  </span>
-                </label>
+              {/* Top Row: Checkbox + Status + Latest Sync */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label
+                    htmlFor="cbm-market-rate-checkbox"
+                    className="inline-flex items-center gap-2.5 cursor-pointer select-none"
+                  >
+                    <input
+                      id="cbm-market-rate-checkbox"
+                      type="checkbox"
+                      checked={cbmMarketRateAutoSync}
+                      disabled={isSyncingCbmRates}
+                      onChange={(e) => handleToggleCbmMarketRate(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                    />
+                    <span className="text-xs sm:text-sm font-bold text-slate-900">
+                      {language === 'my'
+                        ? 'CBM Market Rate (ဗဟိုဘဏ် ဝဘ်ဆိုဒ် API Auto Update)'
+                        : 'CBM Market Rate (Auto-Update via CBM Website API)'}
+                    </span>
+                  </label>
 
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                    cbmMarketRateAutoSync
-                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                      : 'bg-slate-100 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  {cbmMarketRateAutoSync ? (language === 'my' ? 'ON (Auto)' : 'ON (Live Auto)') : 'OFF'}
-                </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                      cbmMarketRateAutoSync
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {cbmMarketRateAutoSync ? (language === 'my' ? 'ON (Auto)' : 'ON (Live Auto)') : 'OFF'}
+                  </span>
+
+                  {lastCbmRateSync && (
+                    <span className="px-2 py-0.5 rounded bg-white/90 border border-blue-200 text-blue-700 font-mono text-[10px]">
+                      {lastCbmRateSync.mode === 'history' ? `History: ${lastCbmRateSync.requestedDate}` : `Latest: ${lastCbmRateSync.cbmDate}`} • {new Date(lastCbmRateSync.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* CBM Rate Type Switcher: Market Trading Rate vs Reference Rate */}
+                  <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs">
+                    <button
+                      type="button"
+                      disabled={isSyncingCbmRates}
+                      onClick={() => handleSwitchCbmRateType('MARKET_TRADING')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                        cbmRateType === 'MARKET_TRADING'
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                      title="CBM Market Trading Rate from https://forex.cbm.gov.mm/fxrate (e.g. USD 3,660)"
+                    >
+                      {language === 'my' ? 'Market Trading Rate' : 'Market Trading Rate'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSyncingCbmRates}
+                      onClick={() => handleSwitchCbmRateType('REFERENCE')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                        cbmRateType === 'REFERENCE'
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                      title="CBM Reference Rate from https://forex.cbm.gov.mm/api/latest (e.g. USD 2,100)"
+                    >
+                      {language === 'my' ? 'Reference Rate' : 'Reference Rate'}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSyncCbmNow()}
+                    disabled={isSyncingCbmRates}
+                    className="px-3 py-1.5 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 disabled:opacity-60 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                    title="Fetch latest CBM Market Trading Rate & Reference Rate from forex.cbm.gov.mm"
+                  >
+                    {isSyncingCbmRates ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isSyncingCbmRates
+                        ? (language === 'my' ? 'CBM API ချိတ်ဆက်နေသည်...' : 'Syncing CBM...')
+                        : (language === 'my' ? 'Latest နှုန်းထား ယခုရယူမည်' : 'Sync Latest CBM')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleCbmDirectory}
+                    className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                    title="View all CBM currencies with both Market Trading Rate and Reference Rate"
+                  >
+                    <Coins className="w-3.5 h-3.5 text-blue-600" />
+                    <span>
+                      {language === 'my'
+                        ? `CBM ငွေကြေးစာရင်း (${Object.keys(lastCbmRateSync?.rates || {}).length || 'All'})`
+                        : `CBM Currencies (${Object.keys(lastCbmRateSync?.rates || {}).length || 'All'})`}
+                    </span>
+                    {showCbmDirectory ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
+              {/* Second Row: Description + Historical Date Lookup (dd-mm-yyyy) */}
+              <div className="pt-2.5 border-t border-slate-200/70 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-[11px]">
                 <span className="text-slate-600">
                   {language === 'my'
-                    ? 'On ထားပါက forex.cbm.gov.mm API မှ Remittance / Transfer Rate (MMK) ကို အလိုအလျောက် Update လုပ်ပေးပါမည်။'
-                    : 'When ON, Remittance / Transfer Rate (MMK) auto-updates from forex.cbm.gov.mm API.'}
+                    ? 'forex.cbm.gov.mm မှ Market Trading Rate နှင့် Reference Rate နှစ်မျိုးလုံး ရယူနိုင်ပြီး ရွေးချယ်ထားသော နှုန်းထားဖြင့် Remittance / Transfer Rate (MMK) ကို Update လုပ်ပေးပါမည်။'
+                    : 'Fetches both Market Trading Rate (forex.cbm.gov.mm/fxrate) and Reference Rate (/api/latest), updating Remittance / Transfer Rate (MMK).'}
                 </span>
 
-                {lastCbmRateSync && (
-                  <span className="px-2 py-0.5 rounded bg-white/90 border border-blue-200 text-blue-700 font-mono text-[10px]">
-                    CBM Date: {lastCbmRateSync.cbmDate} • {new Date(lastCbmRateSync.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleSyncCbmNow}
-                  disabled={isSyncingCbmRates}
-                  className="px-3 py-1.5 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 disabled:opacity-60 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
-                  title={language === 'my' ? 'CBM ဝဘ်ဆိုဒ်မှ ယခုချက်ချင်း နှုန်းထားရယူမည်' : 'Fetch latest rates from CBM website API now'}
-                >
-                  {isSyncingCbmRates ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {isSyncingCbmRates
-                      ? (language === 'my' ? 'CBM API ချိတ်ဆက်နေသည်...' : 'Syncing CBM...')
-                      : (language === 'my' ? 'CBM နှုန်းထား ယခုရယူမည်' : 'Sync CBM Now')}
-                  </span>
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="relative flex items-center">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={cbmHistoryDateInput}
+                      onChange={(e) => setCbmHistoryDateInput(formatDdMmYyyyInput(e.target.value))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleFetchCbmHistory();
+                      }}
+                      placeholder="DD-MM-YYYY (e.g. 25-03-2025)"
+                      className="pl-8 pr-2.5 py-1.5 w-48 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleFetchCbmHistory}
+                    disabled={isSyncingCbmRates}
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                    title="https://forex.cbm.gov.mm/api/history/dd-mm-yyyy"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>{language === 'my' ? 'ရက်စွဲအလိုက် ရယူမည်' : 'Fetch History'}</span>
+                  </button>
+                </div>
               </div>
+
+              {/* Expandable CBM Currencies & Rates Directory (Market Trading + Reference Rate side-by-side) */}
+              {showCbmDirectory && (
+                <div className="pt-3 border-t border-slate-200/80 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-800 flex items-center gap-2 flex-wrap">
+                      <span>
+                        {language === 'my'
+                          ? 'ဗဟိုဘဏ် (CBM) တရားဝင် ငွေကြေးနှင့် နှုန်းထားများ (Market Trading & Reference)'
+                          : 'Official CBM Currencies (Market Trading Rate & Reference Rate)'}
+                      </span>
+                      {lastCbmRateSync?.cbmDate && (
+                        <span className="text-[10px] font-mono font-normal text-slate-500">
+                          ({lastCbmRateSync.source})
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative sm:w-56">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                      <input
+                        type="text"
+                        value={cbmDirectorySearch}
+                        onChange={(e) => setCbmDirectorySearch(e.target.value)}
+                        placeholder={language === 'my' ? 'ငွေကြေး ရှာရန် (USD, THB)...' : 'Filter currency (USD, THB)...'}
+                        className="w-full pl-8 pr-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                      />
+                    </div>
+                  </div>
+
+                  {isLoadingCbmCurrencies || isSyncingCbmRates ? (
+                    <div className="py-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                      <span>{language === 'my' ? 'CBM မှ ငွေကြေးစာရင်း ရယူနေပါသည်...' : 'Loading CBM currencies & rates...'}</span>
+                    </div>
+                  ) : (
+                    <div className="max-h-64 overflow-y-auto bg-white border border-slate-200 rounded-lg">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-slate-600 text-[10px] uppercase font-bold sticky top-0 border-b border-slate-200">
+                          <tr>
+                            <th className="px-3 py-2">{language === 'my' ? 'ကုဒ်' : 'Code'}</th>
+                            <th className="px-3 py-2">{language === 'my' ? 'ငွေကြေးအမည်' : 'Currency Name'}</th>
+                            <th className="px-3 py-2 text-right text-blue-700">{language === 'my' ? 'Reference Rate (1 Unit)' : 'Reference Rate (1 Unit)'}</th>
+                            <th className="px-3 py-2 text-right text-emerald-700">{language === 'my' ? 'Market Trading Rate (1 Unit)' : 'Market Trading Rate (1 Unit)'}</th>
+                            <th className="px-3 py-2 text-right">{language === 'my' ? 'လုပ်ဆောင်ချက်' : 'Action'}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {Object.entries(lastCbmRateSync?.rates || {})
+                            .filter(([code]) => {
+                              const qDir = cbmDirectorySearch.trim().toLowerCase();
+                              if (!qDir) return true;
+                              const fullName = (lastCbmRateSync?.currencies?.[code] || '').toLowerCase();
+                              return code.toLowerCase().includes(qDir) || fullName.includes(qDir);
+                            })
+                            .sort(([a], [b]) => a.localeCompare(b))
+                            .map(([code, activeRate]) => {
+                              const fullName = lastCbmRateSync?.currencies?.[code] || code;
+                              const refVal = lastCbmRateSync?.referenceRates?.[code];
+                              const mktVal = lastCbmRateSync?.marketTradingRates?.[code];
+                              const isPer100 = (lastCbmRateSync?.per100Currencies || []).includes(code);
+                              const existsInTable = db.exchangeRates.some(
+                                r => r.fromCurrency.toUpperCase() === code && r.toCurrency.toUpperCase() === 'MMK'
+                              );
+                              return (
+                                <tr key={code} className="hover:bg-slate-50">
+                                  <td className="px-3 py-2 font-mono font-bold text-slate-900">
+                                    {code}
+                                    {isPer100 && <span className="ml-1 text-[9px] font-normal text-slate-400">(per 1)</span>}
+                                  </td>
+                                  <td className="px-3 py-2 text-slate-700">{fullName}</td>
+                                  <td className="px-3 py-2 text-right font-mono font-semibold text-blue-700">
+                                    {refVal !== undefined ? `${Number(refVal).toLocaleString()} MMK` : '—'}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700">
+                                    {mktVal !== undefined ? `${Number(mktVal).toLocaleString()} MMK` : '—'}
+                                  </td>
+                                  <td className="px-3 py-2 text-right">
+                                    {existsInTable ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                        <Check className="w-3 h-3" />
+                                        {language === 'my' ? 'ရှိပြီး' : 'In Table'}
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAddCbmCurrencyPair(code, Number(activeRate), refVal, mktVal)}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold cursor-pointer transition-colors"
+                                      >
+                                        <Plus className="w-3 h-3" />
+                                        {language === 'my' ? 'ဇယားထဲထည့်မည်' : 'Add Pair'}
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
@@ -1585,24 +1870,30 @@ export const AdminSetupManager: React.FC<AdminSetupProps> = ({ currentSubTab, on
                               className="w-24 px-2 py-1 bg-white border border-blue-400 rounded font-mono font-bold text-blue-700 text-xs focus:ring-2 focus:ring-blue-400 focus:outline-none"
                             />
                           ) : (
-                            <div className="flex flex-col">
+                            <div className="flex flex-col gap-0.5">
                               <div className="flex items-center gap-1.5">
                                 <span className="font-mono font-extrabold text-blue-600 text-sm">
                                   {Number(r.transferRate || 0).toLocaleString()}
                                 </span>
-                                {r.cbmReferenceRate !== undefined && r.cbmReferenceRate > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700 text-[9px] font-bold">
-                                    CBM API
+                                {(r.cbmMarketTradingRate || r.cbmReferenceRate) && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${
+                                      r.cbmRateType === 'MARKET_TRADING'
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                        : 'bg-sky-50 border-sky-200 text-sky-700'
+                                    }`}
+                                  >
+                                    {r.cbmRateType === 'MARKET_TRADING' ? 'CBM Market' : 'CBM Ref'}
                                   </span>
                                 )}
                               </div>
-                              {r.cbmReferenceRate !== undefined &&
-                                r.cbmReferenceRate > 0 &&
-                                Math.abs(Number(r.transferRate || 0) - Number(r.cbmReferenceRate)) > 0.001 && (
-                                  <span className="text-[10px] text-slate-500 font-mono">
-                                    CBM Base: {Number(r.cbmReferenceRate).toLocaleString()}
-                                  </span>
-                                )}
+                              {(r.cbmMarketTradingRate || r.cbmReferenceRate) && (
+                                <span className="text-[10px] text-slate-500 font-mono">
+                                  {r.cbmMarketTradingRate ? `Mkt: ${Number(r.cbmMarketTradingRate).toLocaleString()}` : ''}
+                                  {r.cbmMarketTradingRate && r.cbmReferenceRate ? ' | ' : ''}
+                                  {r.cbmReferenceRate ? `Ref: ${Number(r.cbmReferenceRate).toLocaleString()}` : ''}
+                                </span>
+                              )}
                             </div>
                           )}
                         </td>

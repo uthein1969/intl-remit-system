@@ -163,9 +163,13 @@ export interface ExchangeRate {
   effectiveTime: string;
   updatedBy: string;
   note?: string;
-  cbmReferenceRate?: number; // Live rate fetched from CBM API
+  cbmReferenceRate?: number; // CBM Official Reference Rate (e.g. USD 2,100)
+  cbmMarketTradingRate?: number; // CBM Official Market Trading Rate (e.g. USD 3,660)
+  cbmRateType?: CbmRateType; // Which CBM rate was applied to transferRate
   cbmSyncedAt?: string; // ISO timestamp of last CBM sync
 }
+
+export type CbmRateType = 'MARKET_TRADING' | 'REFERENCE';
 
 export type AllowanceCategory = 'EXCHANGE_RATE' | 'COMMISSION' | 'TRANSACTION' | 'SERVICE_FEE' | 'OTHER';
 export type AllowanceCalcType = 'FIXED' | 'PERCENT';
@@ -193,6 +197,18 @@ export interface CbmRateSyncMeta {
   cbmDate: string;
   source: string;
   updatedCount: number;
+  mode?: 'latest' | 'history';
+  rateType?: CbmRateType;
+  marketTradingAvailable?: boolean;
+  requestedDate?: string;
+  rates?: Record<string, number>;
+  rawRates?: Record<string, string>;
+  marketTradingRates?: Record<string, number>;
+  rawMarketTradingRates?: Record<string, string>;
+  referenceRates?: Record<string, number>;
+  rawReferenceRates?: Record<string, string>;
+  currencies?: Record<string, string>;
+  per100Currencies?: string[];
 }
 
 export interface BlacklistEntry {
@@ -480,5 +496,6 @@ export interface AppDatabase {
   mtoComplianceLimits?: MtoComplianceLimit[];
   allowances?: AllowanceItem[];
   cbmMarketRateAutoSync?: boolean;
+  cbmRateType?: CbmRateType;
   lastCbmRateSync?: CbmRateSyncMeta;
 }
