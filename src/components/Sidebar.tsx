@@ -78,7 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isMobileOpen,
   setIsMobileOpen,
 }) => {
-  const { db, language, currentUser, logout, t, isMenuAllowedForRole, activeBranchId, activeCountryCode } = useRemittance();
+  const { db, language, currentUser, logout, t, isMenuAllowedForRole, activeBranchId, activeCountryCode, isTursoConnected } = useRemittance();
   const [setupExpanded, setSetupExpanded] = React.useState(true);
 
   // Active Operating Branch Scope
@@ -468,8 +468,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Footer info in sidebar */}
         <div className="p-3 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5 shrink-0 bg-slate-100/70 dark:bg-slate-950/60">
           <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-            <span className="truncate">Supabase Connected</span>
+            <div className={`w-2 h-2 rounded-full shrink-0 ${isTursoConnected ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+            <span className="truncate">
+              {isTursoConnected ? 'Turso DB Connected' : 'Local Mode (Turso Offline)'}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
