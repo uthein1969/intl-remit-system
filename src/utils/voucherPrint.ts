@@ -773,6 +773,15 @@ export function generateVoucherHtml({
           <td>${language === 'my' ? 'မိတ်ဖက် ကော်မရှင်ခ (Partner Commission)' : 'Partner Commission'}:</td>
           <td class="val">${fmtNum(commAmt)} ${sourceCur}</td>
         </tr>` : ''}
+        ${transaction.usdAllowanceAmount !== undefined && transaction.usdAllowanceAmount > 0 ? `
+        <tr class="row-alt">
+          <td>${language === 'my' ? 'မူလ လက်ခံရရှိငွေ (Base Payout Amount)' : 'Base Payout Amount'}:</td>
+          <td class="val">${fmtNum(transaction.baseReceiveAmount !== undefined ? transaction.baseReceiveAmount : Math.max(0, recvAmt - transaction.usdAllowanceAmount))} ${targetCur}</td>
+        </tr>
+        <tr style="background: #ecfdf5;">
+          <td style="color: #047857; font-weight: 700;">${language === 'my' ? `ဒေါ်လာ ထောက်ပံ့ကြေး (+${fmtNum(transaction.usdAllowanceRate ?? 30, '30')} MMK / 1 USD)` : `USD Allowance (+${fmtNum(transaction.usdAllowanceRate ?? 30, '30')} MMK / 1 USD)`}:</td>
+          <td class="val" style="color: #047857; font-weight: 700;">+ ${fmtNum(transaction.usdAllowanceAmount)} ${targetCur}</td>
+        </tr>` : ''}
         <tr class="total-row">
           <td>${language === 'my' ? 'လက်ခံရရှိငွေ စုစုပေါင်း (Total Payout / Receive Amount)' : 'Total Payout / Receive Amount'}:</td>
           <td class="val">${fmtNum(recvAmt)} ${targetCur}</td>

@@ -66,7 +66,8 @@ export const OutwardEntryView: React.FC = () => {
     defaultStatusConfig,
     mtoComplianceLimits,
     getMtoComplianceLimitForCountry,
-    calculateSenderMonthlyUsdTotal
+    calculateSenderMonthlyUsdTotal,
+    allowances
   } = useRemittance();
 
   // Active User / Login Branch & Country context
@@ -152,9 +153,42 @@ export const OutwardEntryView: React.FC = () => {
   const [serviceFee, setServiceFee] = useState<number>(initialFees.service);
   const [commissionFee, setCommissionFee] = useState<number>(initialFees.commission);
 
-  // USD Base Conversion States
+  // USD Base Conversion & Allowance (MMK per 1 USD) States
+  const activeUsdAllowanceRule = useMemo(() => {
+    const list = Array.isArray(allowances) ? allowances : [];
+    return (
+      list.find(
+        a =>
+          a.status === 'ACTIVE' &&
+          a.category === 'EXCHANGE_RATE' &&
+          a.calcType === 'FIXED' &&
+          (a.currency || '').toUpperCase() === 'USD'
+      ) ||
+      list.find(
+        a =>
+          a.status === 'ACTIVE' &&
+          a.category === 'EXCHANGE_RATE' &&
+          a.calcType === 'FIXED' &&
+          (a.currency || '').toUpperCase() === 'ALL'
+      )
+    );
+  }, [allowances]);
+
+  const configuredUsdAllowancePerUsd = useMemo(() => {
+    if (activeUsdAllowanceRule && Number(activeUsdAllowanceRule.amount) > 0) {
+      return Number(activeUsdAllowanceRule.amount);
+    }
+    return 30; // Default 30 MMK per 1 USD allowance
+  }, [activeUsdAllowanceRule]);
+
   const [isUsdBase, setIsUsdBase] = useState<boolean>(false);
   const [usdExchangeRate, setUsdExchangeRate] = useState<number>(34.05);
+  const [usdAllowancePerUsd, setUsdAllowancePerUsd] = useState<number>(configuredUsdAllowancePerUsd);
+
+  // Keep allowance per 1 USD synced with Admin Setup Allowance changes
+  useEffect(() => {
+    setUsdAllowancePerUsd(configuredUsdAllowancePerUsd);
+  }, [configuredUsdAllowancePerUsd]);
 
   // Helper to determine default USD rate for a given target currency
   const getUsdRateForCurrency = useCallback((curr: string): number => {
@@ -433,7 +467,7 @@ export const OutwardEntryView: React.FC = () => {
   }, [receiverNrc, checkExactNrcBlacklist]);
 
   // Calculations
-  const calculatedReceiveAmount = (() => {
+  const baseReceiveAmount = (() => {
     const amt = Number(sendAmount || 0);
     const rate = Number(exchangeRate || 0);
     if (amt <= 0 || rate <= 0) return 0;
@@ -469,10 +503,10 @@ export const OutwardEntryView: React.FC = () => {
     return Number((amt * rate).toFixed(2));
   })();
 
-  // USD Base Calculations
+  // USD Base Calculations (based on Base Receive Amount before allowance)
   const calculatedUsdAmount = useMemo(() => {
     if (!isUsdBase) return 0;
-    const recv = Number(calculatedReceiveAmount || 0);
+    const recv = Number(baseReceiveAmount || 0);
     if (recv <= 0) return 0;
     if (targetCurrency === 'USD') return Number(recv.toFixed(2));
 
@@ -485,7 +519,20 @@ export const OutwardEntryView: React.FC = () => {
       return Number((recv / usdExchangeRate).toFixed(2));
     }
     return 0;
-  }, [isUsdBase, calculatedReceiveAmount, targetCurrency, usdExchangeRate]);
+  }, [isUsdBase, baseReceiveAmount, targetCurrency, usdExchangeRate]);
+
+  // USD Allowance Amount (MMK) = USD Equivalent * Allowance per 1 USD (when USD Base is checked & target is MMK)
+  const calculatedUsdAllowanceAmount = useMemo(() => {
+    if (!isUsdBase || targetCurrency !== 'MMK') return 0;
+    const ratePerUsd = Number(usdAllowancePerUsd || 0);
+    if (calculatedUsdAmount <= 0 || ratePerUsd <= 0) return 0;
+    return Number((calculatedUsdAmount * ratePerUsd).toFixed(2));
+  }, [isUsdBase, targetCurrency, calculatedUsdAmount, usdAllowancePerUsd]);
+
+  // Final Receive Amount = Base Receive Amount + USD Allowance Amount (when USD Base is checked)
+  const calculatedReceiveAmount = useMemo(() => {
+    return Number((Number(baseReceiveAmount || 0) + Number(calculatedUsdAllowanceAmount || 0)).toFixed(2));
+  }, [baseReceiveAmount, calculatedUsdAllowanceAmount]);
 
   const calculatedUsdServiceFee = useMemo(() => {
     if (!isUsdBase) return 0;
@@ -1076,11 +1123,14 @@ export const OutwardEntryView: React.FC = () => {
         commissionFee: Number(commissionFee),
         totalPayableAmount: Number(totalPayableAmount),
 
-        // USD Base payload
+        // USD Base & Allowance payload
         isUsdBase,
         usdAmount: isUsdBase ? calculatedUsdAmount : undefined,
         usdExchangeRate: isUsdBase ? Number(usdExchangeRate) : undefined,
         usdServiceFee: isUsdBase ? calculatedUsdServiceFee : undefined,
+        baseReceiveAmount: isUsdBase && calculatedUsdAllowanceAmount > 0 ? Number(baseReceiveAmount) : undefined,
+        usdAllowanceRate: isUsdBase && targetCurrency === 'MMK' && Number(usdAllowancePerUsd) > 0 ? Number(usdAllowancePerUsd) : undefined,
+        usdAllowanceAmount: isUsdBase && targetCurrency === 'MMK' && calculatedUsdAllowanceAmount > 0 ? calculatedUsdAllowanceAmount : undefined,
 
         payoutMethod,
         payoutBankName,
@@ -1817,8 +1867,20 @@ export const OutwardEntryView: React.FC = () => {
                 <div className="border-r border-slate-800 pr-4">
                   <span className="text-slate-400 text-xs block">{t.receiveAmount} (လက်ခံရရှိငွေ)</span>
                   <span className="text-2xl font-black text-emerald-400 font-mono mt-1 block">
-                    {calculatedReceiveAmount.toLocaleString()} {targetCurrency}
+                    {calculatedReceiveAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })} {targetCurrency}
                   </span>
+                  {isUsdBase && targetCurrency === 'MMK' && calculatedUsdAllowanceAmount > 0 && (
+                    <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-0.5 text-[11px] font-mono">
+                      <div className="flex items-center justify-between text-slate-400">
+                        <span>{language === 'my' ? 'မူရင်းလက်ခံငွေ' : 'Base Receive'}:</span>
+                        <span>{baseReceiveAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })} MMK</span>
+                      </div>
+                      <div className="flex items-center justify-between text-amber-400 font-bold">
+                        <span>+ Allowance ({usdAllowancePerUsd} MMK/USD):</span>
+                        <span>+{calculatedUsdAllowanceAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })} MMK</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="border-r border-slate-800 pr-4">
@@ -1879,38 +1941,78 @@ export const OutwardEntryView: React.FC = () => {
                     </label>
 
                     {isUsdBase && (
-                      <div className="flex flex-wrap items-center gap-3 bg-slate-900/90 border border-sky-700/60 p-2.5 rounded-xl text-xs">
-                        <div className="flex items-center space-x-2">
-                          <span className="text-slate-400 text-[11px]">
-                            {targetCurrency === 'USD' ? 'Rate:' : `1 USD =`}
-                          </span>
-                          <input
-                            type="number"
-                            step="any"
-                            value={usdExchangeRate}
-                            onChange={(e) => setUsdExchangeRate(Number(e.target.value))}
-                            className="w-24 bg-slate-950 border border-sky-500/80 rounded-lg px-2.5 py-1 text-sky-300 font-mono font-bold text-xs focus:outline-none focus:ring-1 focus:ring-sky-400 text-center"
-                            title={`Exchange rate in ${targetCurrency} per 1 USD`}
-                          />
-                          <span className="text-slate-300 font-mono font-bold text-xs">{targetCurrency}</span>
-                          <button
-                            type="button"
-                            onClick={() => setUsdExchangeRate(getUsdRateForCurrency(targetCurrency))}
-                            className="text-[10px] text-sky-400 hover:text-sky-200 px-1.5 py-0.5 bg-sky-950 rounded border border-sky-800"
-                            title="Reset to default market rate"
-                          >
-                            ↺ Auto
-                          </button>
+                      <div className="flex flex-col gap-2.5 bg-slate-900/90 border border-sky-700/60 p-3 rounded-xl text-xs w-full sm:w-auto">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <div className="flex items-center space-x-2">
+                            <span className="text-slate-400 text-[11px]">
+                              {targetCurrency === 'USD' ? 'Rate:' : `1 USD =`}
+                            </span>
+                            <input
+                              type="number"
+                              step="any"
+                              value={usdExchangeRate}
+                              onChange={(e) => setUsdExchangeRate(Number(e.target.value))}
+                              className="w-24 bg-slate-950 border border-sky-500/80 rounded-lg px-2.5 py-1 text-sky-300 font-mono font-bold text-xs focus:outline-none focus:ring-1 focus:ring-sky-400 text-center"
+                              title={`Exchange rate in ${targetCurrency} per 1 USD`}
+                            />
+                            <span className="text-slate-300 font-mono font-bold text-xs">{targetCurrency}</span>
+                            <button
+                              type="button"
+                              onClick={() => setUsdExchangeRate(getUsdRateForCurrency(targetCurrency))}
+                              className="text-[10px] text-sky-400 hover:text-sky-200 px-1.5 py-0.5 bg-sky-950 rounded border border-sky-800 cursor-pointer"
+                              title="Reset to default market rate"
+                            >
+                              ↺ Auto
+                            </button>
+                          </div>
+
+                          <div className="h-6 w-px bg-slate-700 hidden sm:block" />
+
+                          <div className="text-right">
+                            <span className="text-[10px] text-sky-400 block font-semibold">USD Equivalent (ဒေါ်လာတန်ဖိုး)</span>
+                            <span className="text-sm sm:text-base font-black text-emerald-400 font-mono">
+                              $ {calculatedUsdAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                            </span>
+                          </div>
                         </div>
 
-                        <div className="h-6 w-px bg-slate-700 hidden sm:block" />
+                        {/* USD Allowance (30 MMK per 1 USD -> Added to Receive Amount) */}
+                        {targetCurrency === 'MMK' && (
+                          <div className="pt-2 border-t border-sky-800/60 flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center space-x-2">
+                              <span className="text-amber-300 text-[11px] font-semibold">
+                                {language === 'my' ? 'Allowance (1 USD =)' : 'Allowance / 1 USD:'}
+                              </span>
+                              <input
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={usdAllowancePerUsd}
+                                onChange={(e) => setUsdAllowancePerUsd(Math.max(0, Number(e.target.value)))}
+                                className="w-20 bg-slate-950 border border-amber-500/80 rounded-lg px-2 py-1 text-amber-300 font-mono font-bold text-xs focus:outline-none focus:ring-1 focus:ring-amber-400 text-center"
+                                title="Allowance amount in MMK per 1 USD (configured in Admin Setup → 14. Allowance)"
+                              />
+                              <span className="text-slate-300 font-mono font-bold text-xs">MMK</span>
+                              <button
+                                type="button"
+                                onClick={() => setUsdAllowancePerUsd(configuredUsdAllowancePerUsd)}
+                                className="text-[10px] text-amber-300 hover:text-amber-100 px-1.5 py-0.5 bg-amber-950/70 rounded border border-amber-700/70 cursor-pointer"
+                                title={`Reset to Admin Setup Allowance (${configuredUsdAllowancePerUsd} MMK / 1 USD)`}
+                              >
+                                ↺ {configuredUsdAllowancePerUsd}
+                              </button>
+                            </div>
 
-                        <div className="text-right">
-                          <span className="text-[10px] text-sky-400 block font-semibold">USD Equivalent (ဒေါ်လာတန်ဖိုး)</span>
-                          <span className="text-sm sm:text-base font-black text-emerald-400 font-mono">
-                            $ {calculatedUsdAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
-                          </span>
-                        </div>
+                            <div className="text-right">
+                              <span className="text-[10px] text-amber-300 block font-semibold">
+                                {language === 'my' ? 'Allowance ငွေပမာဏ (လက်ခံငွေထဲ ပေါင်းထည့်မည်)' : 'Allowance Amount (Added to Receive)'}
+                              </span>
+                              <span className="text-sm sm:text-base font-black text-amber-400 font-mono">
+                                + {calculatedUsdAllowanceAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MMK
+                              </span>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

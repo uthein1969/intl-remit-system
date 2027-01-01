@@ -335,6 +335,9 @@ export interface RemittanceTransaction {
   usdAmount?: number;
   usdExchangeRate?: number;
   usdServiceFee?: number;
+  baseReceiveAmount?: number;
+  usdAllowanceRate?: number; // Allowance in MMK per 1 USD (e.g. 30 MMK/USD)
+  usdAllowanceAmount?: number; // Total allowance added to receiveAmount (usdAmount * usdAllowanceRate)
   
   // Processing info
   payoutMethod: PayoutMethod;

@@ -2096,11 +2096,14 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       taxAmount: Number(txData.taxAmount || 0),
       totalPayableAmount: Number(txData.totalPayableAmount || 0),
       
-      // USD Base
+      // USD Base & Allowance
       isUsdBase: !!txData.isUsdBase,
       usdAmount: txData.usdAmount !== undefined ? Number(txData.usdAmount) : undefined,
       usdExchangeRate: txData.usdExchangeRate !== undefined ? Number(txData.usdExchangeRate) : undefined,
       usdServiceFee: txData.usdServiceFee !== undefined ? Number(txData.usdServiceFee) : undefined,
+      baseReceiveAmount: txData.baseReceiveAmount !== undefined ? Number(txData.baseReceiveAmount) : undefined,
+      usdAllowanceRate: txData.usdAllowanceRate !== undefined ? Number(txData.usdAllowanceRate) : undefined,
+      usdAllowanceAmount: txData.usdAllowanceAmount !== undefined ? Number(txData.usdAllowanceAmount) : undefined,
       
       payoutMethod: txData.payoutMethod || 'CASH_PICKUP',
       payoutBankName: txData.payoutBankName,
@@ -2234,11 +2237,14 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       taxAmount: 0,
       totalPayableAmount: Number(txData.receiveAmount || 0),
 
-      // USD Base
+      // USD Base & Allowance
       isUsdBase: !!txData.isUsdBase,
       usdAmount: txData.usdAmount !== undefined ? Number(txData.usdAmount) : undefined,
       usdExchangeRate: txData.usdExchangeRate !== undefined ? Number(txData.usdExchangeRate) : undefined,
       usdServiceFee: txData.usdServiceFee !== undefined ? Number(txData.usdServiceFee) : undefined,
+      baseReceiveAmount: txData.baseReceiveAmount !== undefined ? Number(txData.baseReceiveAmount) : undefined,
+      usdAllowanceRate: txData.usdAllowanceRate !== undefined ? Number(txData.usdAllowanceRate) : undefined,
+      usdAllowanceAmount: txData.usdAllowanceAmount !== undefined ? Number(txData.usdAllowanceAmount) : undefined,
       
       payoutMethod: txData.payoutMethod || 'CASH_PICKUP',
       payoutBankName: txData.payoutBankName,
@@ -2366,11 +2372,14 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         taxAmount: 0,
         totalPayableAmount: Number(tx.receiveAmount || tx.sendAmount || 0),
 
-        // Propagate USD Base conversion if configured
+        // Propagate USD Base conversion & allowance if configured
         isUsdBase: tx.isUsdBase,
         usdAmount: tx.usdAmount !== undefined ? Number(tx.usdAmount) : undefined,
         usdExchangeRate: tx.usdExchangeRate !== undefined ? Number(tx.usdExchangeRate) : undefined,
         usdServiceFee: tx.usdServiceFee !== undefined ? Number(tx.usdServiceFee) : undefined,
+        baseReceiveAmount: tx.baseReceiveAmount !== undefined ? Number(tx.baseReceiveAmount) : undefined,
+        usdAllowanceRate: tx.usdAllowanceRate !== undefined ? Number(tx.usdAllowanceRate) : undefined,
+        usdAllowanceAmount: tx.usdAllowanceAmount !== undefined ? Number(tx.usdAllowanceAmount) : undefined,
 
         payoutMethod: tx.payoutMethod || 'CASH_PICKUP',
         payoutBankName: tx.payoutBankName,
@@ -2562,11 +2571,14 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       taxAmount: 0,
       totalPayableAmount: Number(outwardTx.receiveAmount || outwardTx.sendAmount || 0),
 
-      // Propagate USD Base conversion if configured
+      // Propagate USD Base conversion & allowance if configured
       isUsdBase: outwardTx.isUsdBase,
       usdAmount: outwardTx.usdAmount !== undefined ? Number(outwardTx.usdAmount) : undefined,
       usdExchangeRate: outwardTx.usdExchangeRate !== undefined ? Number(outwardTx.usdExchangeRate) : undefined,
       usdServiceFee: outwardTx.usdServiceFee !== undefined ? Number(outwardTx.usdServiceFee) : undefined,
+      baseReceiveAmount: outwardTx.baseReceiveAmount !== undefined ? Number(outwardTx.baseReceiveAmount) : undefined,
+      usdAllowanceRate: outwardTx.usdAllowanceRate !== undefined ? Number(outwardTx.usdAllowanceRate) : undefined,
+      usdAllowanceAmount: outwardTx.usdAllowanceAmount !== undefined ? Number(outwardTx.usdAllowanceAmount) : undefined,
 
       payoutMethod: outwardTx.payoutMethod || 'CASH_PICKUP',
       payoutBankName: outwardTx.payoutBankName,

@@ -642,6 +642,32 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({ transaction, isOpen,
                   </span>
                 </div>
               )}
+              {transaction.usdAllowanceAmount !== undefined && transaction.usdAllowanceAmount > 0 && (
+                <>
+                  <div className="px-4 py-2 print:px-2.5 print:py-1 flex justify-between bg-slate-50 dark:bg-slate-900/50 text-slate-700 dark:text-slate-300 text-xs print:text-[10px] border-t border-slate-200 dark:border-slate-800">
+                    <span>{language === 'my' ? 'မူရင်းလက်ခံငွေ (Base Payout)' : 'Base Payout Amount'}:</span>
+                    <span className="font-mono font-semibold">
+                      {Number(
+                        transaction.baseReceiveAmount ??
+                          Math.max(0, Number(transaction.receiveAmount || 0) - Number(transaction.usdAllowanceAmount || 0))
+                      ).toLocaleString(undefined, { maximumFractionDigits: 2 })}{' '}
+                      {transaction.targetCurrency}
+                    </span>
+                  </div>
+                  <div className="px-4 py-2 print:px-2.5 print:py-1 flex justify-between bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300 text-xs print:text-[10px] font-semibold border-t border-amber-200 dark:border-amber-900/60">
+                    <span>
+                      {language === 'my'
+                        ? `USD Allowance (+${transaction.usdAllowanceRate || 30} MMK / 1 USD)`
+                        : `USD Allowance (+${transaction.usdAllowanceRate || 30} MMK / 1 USD)`}
+                      :
+                    </span>
+                    <span className="font-mono font-bold text-amber-700 dark:text-amber-400">
+                      + {Number(transaction.usdAllowanceAmount).toLocaleString(undefined, { maximumFractionDigits: 2 })}{' '}
+                      {transaction.targetCurrency}
+                    </span>
+                  </div>
+                </>
+              )}
               <div className="px-4 py-3 print:px-2.5 print:py-1.5 flex justify-between bg-emerald-50/80 dark:bg-slate-900/90 print:bg-emerald-50 text-emerald-950 dark:text-white print:text-emerald-950 font-bold text-sm print:text-xs border-t border-emerald-200 dark:border-slate-800 print:border-emerald-200">
                 <span className="text-emerald-900 dark:text-slate-200 print:text-emerald-950 font-bold">{language === 'my' ? 'လက်ခံရရှိငွေ စုစုပေါင်း' : 'Total Payout / Receive Amount'}:</span>
                 <span className="font-mono text-base print:text-xs font-black text-emerald-700 dark:text-emerald-400 print:text-emerald-800">
