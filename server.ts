@@ -239,8 +239,56 @@ function parseValidatedDdMmYyyy(rawDate: unknown): string | null {
   return `${String(dd).padStart(2, '0')}-${String(mm).padStart(2, '0')}-${yyyy}`;
 }
 
-// 1. Latest CBM Exchange Rates (Both Market Trading Rate & Reference Rate)
+// CBM Supported Currencies Directory Handler
+const handleCbmCurrenciesRequest = async (req: express.Request, res: express.Response) => {
+  const result = await fetchCbmApiJson('/currencies');
+  if (!result.ok) {
+    return res.status(502).json({
+      success: false,
+      error: result.isTimeout
+        ? 'Connection to CBM Currencies API timed out. Please try again.'
+        : 'Unable to fetch currency directory from Central Bank of Myanmar API.',
+    });
+  }
+
+  const payload = result.data;
+  if (!payload || typeof payload !== 'object' || !payload.currencies || typeof payload.currencies !== 'object') {
+    return res.status(502).json({
+      success: false,
+      error: 'Invalid response format from CBM currencies API',
+    });
+  }
+
+  const currencies: Record<string, string> = {};
+  for (const [code, name] of Object.entries(payload.currencies as Record<string, unknown>)) {
+    const cleanCode = String(code).trim().toUpperCase();
+    if (!/^[A-Z]{2,10}$/.test(cleanCode)) continue;
+    const cleanName = String(name ?? '').trim().slice(0, 80);
+    if (!cleanName) continue;
+    currencies[cleanCode] = cleanName;
+  }
+
+  res.json({
+    success: true,
+    source: `${CBM_API_BASE}/currencies`,
+    info: typeof payload.info === 'string' ? payload.info : 'Central Bank of Myanmar',
+    description: typeof payload.description === 'string' ? payload.description : 'Official Website of Central Bank of Myanmar',
+    count: Object.keys(currencies).length,
+    currencies,
+    fetchedAt: new Date().toISOString(),
+  });
+};
+
+// 1. Consolidated CBM Exchange Rates Route (supports ?action=latest|currencies|history)
 app.get('/api/cbm-rates', async (req, res) => {
+  const action = String(req.query.action || 'latest').trim().toLowerCase();
+  if (action === 'currencies') {
+    return handleCbmCurrenciesRequest(req, res);
+  }
+  if (action === 'history') {
+    return handleCbmHistoryRequest(req, res);
+  }
+
   const requestedType = String(req.query.rateType || '').trim().toLowerCase();
   const [apiResult, fxTableResult] = await Promise.all([
     fetchCbmApiJson('/latest'),
@@ -315,45 +363,8 @@ app.get('/api/cbm-rates', async (req, res) => {
   });
 });
 
-// 2. CBM Supported Currencies Directory
-app.get('/api/cbm-currencies', async (req, res) => {
-  const result = await fetchCbmApiJson('/currencies');
-  if (!result.ok) {
-    return res.status(502).json({
-      success: false,
-      error: result.isTimeout
-        ? 'Connection to CBM Currencies API timed out. Please try again.'
-        : 'Unable to fetch currency directory from Central Bank of Myanmar API.',
-    });
-  }
-
-  const payload = result.data;
-  if (!payload || typeof payload !== 'object' || !payload.currencies || typeof payload.currencies !== 'object') {
-    return res.status(502).json({
-      success: false,
-      error: 'Invalid response format from CBM currencies API',
-    });
-  }
-
-  const currencies: Record<string, string> = {};
-  for (const [code, name] of Object.entries(payload.currencies as Record<string, unknown>)) {
-    const cleanCode = String(code).trim().toUpperCase();
-    if (!/^[A-Z]{2,10}$/.test(cleanCode)) continue;
-    const cleanName = String(name ?? '').trim().slice(0, 80);
-    if (!cleanName) continue;
-    currencies[cleanCode] = cleanName;
-  }
-
-  res.json({
-    success: true,
-    source: `${CBM_API_BASE}/currencies`,
-    info: typeof payload.info === 'string' ? payload.info : 'Central Bank of Myanmar',
-    description: typeof payload.description === 'string' ? payload.description : 'Official Website of Central Bank of Myanmar',
-    count: Object.keys(currencies).length,
-    currencies,
-    fetchedAt: new Date().toISOString(),
-  });
-});
+// 2. CBM Supported Currencies Directory alias
+app.get('/api/cbm-currencies', handleCbmCurrenciesRequest);
 
 // 3. CBM Historical Exchange Rates by Date (DD-MM-YYYY)
 const handleCbmHistoryRequest = async (req: express.Request, res: express.Response) => {

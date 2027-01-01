@@ -2,6 +2,14 @@
   "version": 2,
   "rewrites": [
     {
+      "source": "/api/cbm-currencies",
+      "destination": "/api/cbm-rates?action=currencies"
+    },
+    {
+      "source": "/api/cbm-history",
+      "destination": "/api/cbm-rates?action=history"
+    },
+    {
       "source": "/((?!api/.*).*)",
       "destination": "/index.html"
     }

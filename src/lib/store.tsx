@@ -3136,7 +3136,7 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const fetchCbmCurrencies = useCallback(async () => {
     try {
-      const res = await fetch('/api/cbm-currencies', {
+      const res = await fetch('/api/cbm-rates?action=currencies', {
         method: 'GET',
         headers: { Accept: 'application/json' },
       });
@@ -3186,7 +3186,7 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const isHistory = trimmedDate.length > 0;
       const desiredRateType: CbmRateType = overrideRateType || cbmRateType;
       const endpoint = isHistory
-        ? `/api/cbm-history?date=${encodeURIComponent(trimmedDate)}`
+        ? `/api/cbm-rates?action=history&date=${encodeURIComponent(trimmedDate)}`
         : `/api/cbm-rates?rateType=${desiredRateType === 'REFERENCE' ? 'reference' : 'market'}`;
 
       const existingCurrencies = db.lastCbmRateSync?.currencies;
@@ -3195,7 +3195,7 @@ export const RemittanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const [ratesRes, currenciesRes] = await Promise.all([
         fetch(endpoint, { method: 'GET', headers: { Accept: 'application/json' } }),
         shouldFetchCurrencies
-          ? fetch('/api/cbm-currencies', { method: 'GET', headers: { Accept: 'application/json' } }).catch(() => null)
+          ? fetch('/api/cbm-rates?action=currencies', { method: 'GET', headers: { Accept: 'application/json' } }).catch(() => null)
           : Promise.resolve(null),
       ]);
 
